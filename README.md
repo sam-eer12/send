@@ -2,7 +2,7 @@
 
 Local-network companion between Android (10+) and Apple Silicon Macs (macOS 15+) built on KDE Connect protocol v8 (`third_party/ferry` on macOS, Kotlin `:core-protocol` on Android).
 
-See [`PRD.md`](PRD.md), [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md), and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for product requirements, milestone gates, and licensing notices.
+See [`PRD.md`](PRD.md), [`IMPLEMENTATION_PLAN_V2.md`](IMPLEMENTATION_PLAN_V2.md) (and [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md)), and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for product requirements, milestone gates, and licensing notices.
 
 ## Architecture mind map
 
@@ -72,10 +72,17 @@ Unsigned CLI build:
 ```sh
 xcodebuild -project mac/Companion.xcodeproj -scheme Companion -configuration Debug -destination 'platform=macOS,arch=arm64' CODE_SIGNING_ALLOWED=NO build
 ```
-For Personal Team signing and the macOS App Group widget container:
+For **Free Personal Team** signing and the live macOS App Group widget container:
 1. Open `mac/Companion.xcodeproj` in Xcode.
 2. Select your free Apple Account Personal Team on both **Companion** and **CompanionWidgetExtension** targets (`Signing & Capabilities`).
 3. Both `Info.plist` and `.entitlements` files use `$(TeamIdentifierPrefix)com.androidmac.companion` so the App Group matches your Personal Team automatically.
+
+For **Self-Signed macOS Distribution** (`.app` / `.zip` / `.dmg` in `dist/`):
+```sh
+# Optional: SIGN_IDENTITY="My Self-Signed Cert" ./scripts/package-mac-selfsigned.sh
+./scripts/package-mac-selfsigned.sh
+```
+> Self-signed builds use `mac/CompanionApp/CompanionSelfSigned.entitlements` (without the Apple-profile-restricted `application-groups` entitlement and widget extension) so macOS launches the app cleanly. Recipients bypass Gatekeeper on first launch via **System Settings → Privacy & Security → Open Anyway** (or `xattr -dr com.apple.quarantine /Applications/Companion.app`).
 
 ### 5. Android Companion (`:core-protocol` Tests & Debug APK)
 ```sh

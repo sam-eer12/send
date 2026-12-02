@@ -1,5 +1,8 @@
 # Android–Mac Companion implementation plan
 
+> [!NOTE]
+> **Superseded by [`IMPLEMENTATION_PLAN_V2.md`](IMPLEMENTATION_PLAN_V2.md)**, which tracks completed LAN backend work, macOS self-signed distribution, permission handling, and the Blip-inspired macOS Phase A / Phase B rollout.
+
 This plan implements the [PRD](PRD.md). Start with a Mac alpha paired to the existing KDE Connect Android app. Use that build to validate feature interoperability, widget signing, and memory before completing the standalone Android companion.
 
 ## Architecture
