@@ -1,0 +1,13 @@
+{
+  "id": 1727300000007,
+  "type": "kdeconnect.share.request",
+  "body": {
+    "filename": "vacation-photo.jpg",
+    "numberOfFiles": 1,
+    "totalPayloadSize": 1048576
+  },
+  "payloadSize": 1048576,
+  "payloadTransferInfo": {
+    "port": 1739
+  }
+}

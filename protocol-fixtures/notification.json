@@ -1,0 +1,12 @@
+{
+  "id": 1727300000005,
+  "type": "kdeconnect.notification",
+  "body": {
+    "id": "0|com.google.android.apps.messaging|1|null|10123",
+    "appName": "Messages",
+    "title": "Ana",
+    "text": "Dinner?",
+    "isClearable": true,
+    "requestReplyId": "5b1e"
+  }
+}

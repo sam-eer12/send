@@ -1,0 +1,21 @@
+# Rust
+engine/target/
+**/*.rs.bk
+
+# macOS / Xcode / SwiftPM
+mac/Frameworks/*.xcframework/
+mac/Packages/CompanionKit/.build/
+mac/Packages/CompanionKit/.swiftpm/
+mac/Companion.xcodeproj/xcuserdata/
+mac/Companion.xcodeproj/project.xcworkspace/xcuserdata/
+DerivedData/
+.DS_Store
+
+# Android / Gradle
+android/.gradle/
+android/local.properties
+android/**/build/
+android/.idea/
+*.iml
+*.keystore
+*.jks

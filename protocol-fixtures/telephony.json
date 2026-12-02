@@ -1,0 +1,9 @@
+{
+  "id": 1727300000008,
+  "type": "kdeconnect.telephony",
+  "body": {
+    "event": "ringing",
+    "contactName": "Ana",
+    "phoneNumber": "+15550100"
+  }
+}

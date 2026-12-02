@@ -1,0 +1,29 @@
+{
+  "id": 1727300000001,
+  "type": "kdeconnect.identity",
+  "body": {
+    "deviceId": "740bd4b9b4184ee497d6caf1da8151be",
+    "deviceName": "Pixel Phone",
+    "deviceType": "phone",
+    "protocolVersion": 8,
+    "tcpPort": 1716,
+    "incomingCapabilities": [
+      "kdeconnect.ping",
+      "kdeconnect.clipboard",
+      "kdeconnect.clipboard.connect",
+      "kdeconnect.share.request",
+      "kdeconnect.notification.request",
+      "kdeconnect.notification.reply",
+      "kdeconnect.telephony.request_mute"
+    ],
+    "outgoingCapabilities": [
+      "kdeconnect.ping",
+      "kdeconnect.battery",
+      "kdeconnect.clipboard",
+      "kdeconnect.clipboard.connect",
+      "kdeconnect.notification",
+      "kdeconnect.share.request",
+      "kdeconnect.telephony"
+    ]
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "id": 1727300000003,
+  "type": "kdeconnect.battery",
+  "body": {
+    "currentCharge": 82,
+    "isCharging": true,
+    "thresholdEvent": 0
+  }
+}
