@@ -45,6 +45,18 @@ impl CompanionEngine {
         self.inner.local_device_name()
     }
 
+    pub fn download_dir(&self) -> Result<String, EngineError> {
+        self.inner.download_dir()
+    }
+
+    pub fn set_download_dir(&self, path: Option<String>) -> Result<String, EngineError> {
+        self.inner.set_download_dir(path)
+    }
+
+    pub fn set_device_name(&self, name: Option<String>) -> Result<String, EngineError> {
+        self.inner.set_device_name(name)
+    }
+
     pub fn list_devices(&self) -> Result<Vec<DeviceInfo>, EngineError> {
         self.inner.list_devices()
     }
@@ -59,6 +71,22 @@ impl CompanionEngine {
 
     pub fn list_notifications(&self, device_id: String) -> Result<Vec<NotificationInfo>, EngineError> {
         self.inner.list_notifications(&device_id)
+    }
+
+    pub fn announce_discovery(&self) -> Result<(), EngineError> {
+        self.inner.announce_discovery()
+    }
+
+    pub fn connect_address(&self, address: String) -> Result<DeviceInfo, EngineError> {
+        self.inner.connect_address(&address)
+    }
+
+    pub fn set_device_addresses(
+        &self,
+        device_id: String,
+        addresses: Vec<String>,
+    ) -> Result<Vec<String>, EngineError> {
+        self.inner.set_device_addresses(&device_id, addresses)
     }
 
     pub fn start_pairing(&self, device_id: String) -> Result<PairingInfo, EngineError> {

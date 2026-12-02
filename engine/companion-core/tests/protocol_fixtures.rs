@@ -115,7 +115,7 @@ fn companion_engine_loopback_lifecycle_smoke() {
     let engine = CompanionEngine::start(
         EngineConfig {
             data_dir: data_dir.to_string_lossy().into_owned(),
-            download_dir: download_dir.to_string_lossy().into_owned(),
+            download_dir: Some(download_dir.to_string_lossy().into_owned()),
             device_name: Some("TestMac".to_owned()),
             enable_system_clipboard: false,
             discovery_loopback: true,

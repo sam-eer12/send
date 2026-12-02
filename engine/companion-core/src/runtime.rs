@@ -5,7 +5,7 @@ use std::{
 };
 
 use ferry::{
-    core::{Core, CoreError, EventData},
+    core::{Core, CoreError, EventData, Host, SettingsPatch},
     daemon::{ControlMode, RunRequest, RunningService},
     plugins::{
         self,
@@ -16,7 +16,11 @@ use ferry::{
     },
     store::Store,
 };
-use tokio::{runtime::Runtime, sync::broadcast::error::RecvError, task::JoinHandle};
+use tokio::{
+    runtime::Runtime,
+    sync::{broadcast::error::RecvError, watch},
+    task::JoinHandle,
+};
 use uuid::Uuid;
 
 use crate::{
@@ -37,6 +41,7 @@ struct ActiveEngine {
     core: Core,
     clipboard: Arc<ClipboardPlugin>,
     notifications: Arc<NotificationsPlugin>,
+    shutdown_tx: watch::Sender<bool>,
     event_task: JoinHandle<()>,
 }
 
@@ -55,7 +60,10 @@ impl EngineRuntime {
             })?;
 
         let data_dir = PathBuf::from(&config.data_dir);
-        let download_dir = PathBuf::from(&config.download_dir);
+        let download_dir = config
+            .download_dir
+            .filter(|dir| !dir.trim().is_empty())
+            .map(PathBuf::from);
         runtime.block_on(async {
             let store = Store::open(&data_dir).await?;
             if store.cached(&clipboard::SYNC_ENABLED)?.is_none() {
@@ -67,7 +75,7 @@ impl EngineRuntime {
         })?;
         let request = RunRequest {
             control: ControlMode::Stored { force: false },
-            download_dir: Some(download_dir),
+            download_dir,
             data_dir: Some(data_dir),
             device_name: config.device_name.filter(|name| !name.trim().is_empty()),
             discovery_loopback: config.discovery_loopback,
@@ -102,6 +110,7 @@ impl EngineRuntime {
         let core = service.core().clone();
         let mut events = core.subscribe();
         let listener: Arc<dyn EngineEventListener> = Arc::from(listener);
+        let (shutdown_tx, _) = watch::channel(false);
 
         let event_task = runtime.spawn(async move {
             loop {
@@ -129,6 +138,7 @@ impl EngineRuntime {
                 core,
                 clipboard,
                 notifications,
+                shutdown_tx,
                 event_task,
             })),
         })
@@ -144,6 +154,7 @@ impl EngineRuntime {
                 })?;
             guard.take().ok_or(EngineError::AlreadyStopped)?
         };
+        let _ = active.shutdown_tx.send(true);
         active.event_task.abort();
         self.runtime
             .block_on(active.service.shutdown())
@@ -162,6 +173,14 @@ impl EngineRuntime {
         f(active, &self.runtime)
     }
 
+    fn active_core(&self) -> Result<(Core, watch::Receiver<bool>), EngineError> {
+        let guard = self.state.lock().map_err(|_| EngineError::Runtime {
+            reason: "engine lock poisoned".to_owned(),
+        })?;
+        let active = guard.as_ref().ok_or(EngineError::AlreadyStopped)?;
+        Ok((active.core.clone(), active.shutdown_tx.subscribe()))
+    }
+
     pub fn local_device_id(&self) -> String {
         self.with_active(|active, _| Ok(active.core.local_device_id().to_owned()))
             .unwrap_or_default()
@@ -170,6 +189,36 @@ impl EngineRuntime {
     pub fn local_device_name(&self) -> String {
         self.with_active(|active, _| Ok(active.core.local_device_name()))
             .unwrap_or_default()
+    }
+
+    pub fn download_dir(&self) -> Result<String, EngineError> {
+        let (core, _) = self.active_core()?;
+        let settings = core.settings().map_err(map_core_error)?;
+        Ok(settings.download_dir.to_string_lossy().into_owned())
+    }
+
+    pub fn set_download_dir(&self, path: Option<String>) -> Result<String, EngineError> {
+        let (core, _) = self.active_core()?;
+        let snapshot = self
+            .runtime
+            .block_on(core.update_settings(SettingsPatch {
+                download_dir: Some(path.map(PathBuf::from)),
+                ..Default::default()
+            }))
+            .map_err(map_core_error)?;
+        Ok(snapshot.download_dir.to_string_lossy().into_owned())
+    }
+
+    pub fn set_device_name(&self, name: Option<String>) -> Result<String, EngineError> {
+        let (core, _) = self.active_core()?;
+        let snapshot = self
+            .runtime
+            .block_on(core.update_settings(SettingsPatch {
+                device_name: Some(name),
+                ..Default::default()
+            }))
+            .map_err(map_core_error)?;
+        Ok(snapshot.device_name)
     }
 
     pub fn list_devices(&self) -> Result<Vec<DeviceInfo>, EngineError> {
@@ -207,60 +256,100 @@ impl EngineRuntime {
         })
     }
 
+    pub fn announce_discovery(&self) -> Result<(), EngineError> {
+        let (core, _) = self.active_core()?;
+        match core.announce() {
+            Ok(()) | Err(CoreError::CommandQueueFull) => Ok(()),
+            Err(error) => Err(map_core_error(error)),
+        }
+    }
+
+    pub fn connect_address(&self, address: &str) -> Result<DeviceInfo, EngineError> {
+        let host: Host = address.parse().map_err(map_core_error)?;
+        let (core, mut shutdown_rx) = self.active_core()?;
+        let snapshot = self.runtime.block_on(async move {
+            tokio::select! {
+                biased;
+                _ = shutdown_rx.wait_for(|stopped| *stopped) => Err(EngineError::AlreadyStopped),
+                result = core.connect_address(host) => result.map_err(map_core_error),
+            }
+        })?;
+        Ok(DeviceInfo::from(&snapshot))
+    }
+
+    pub fn set_device_addresses(
+        &self,
+        device_id: &str,
+        addresses: Vec<String>,
+    ) -> Result<Vec<String>, EngineError> {
+        let hosts = addresses
+            .into_iter()
+            .map(|addr| addr.parse::<Host>())
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(map_core_error)?;
+        let (core, _) = self.active_core()?;
+        let saved = self
+            .runtime
+            .block_on(core.set_device_addresses(device_id, hosts))
+            .map_err(map_core_error)?;
+        Ok(saved
+            .into_iter()
+            .map(|host| host.as_str().to_owned())
+            .collect())
+    }
+
     pub fn start_pairing(&self, device_id: &str) -> Result<PairingInfo, EngineError> {
-        self.with_active(|active, runtime| {
-            let snapshot = runtime
-                .block_on(active.core.start_outgoing_pairing(device_id))
-                .map_err(map_core_error)?;
-            Ok(PairingInfo::from(&snapshot))
-        })
+        let (core, _) = self.active_core()?;
+        let snapshot = self
+            .runtime
+            .block_on(core.start_outgoing_pairing(device_id))
+            .map_err(map_core_error)?;
+        Ok(PairingInfo::from(&snapshot))
     }
 
     pub fn accept_pairing(&self, pairing_id: &str) -> Result<PairingInfo, EngineError> {
         let uuid = parse_uuid(pairing_id)?;
-        self.with_active(|active, runtime| {
-            let snapshot = runtime
-                .block_on(active.core.accept_pairing(uuid))
-                .map_err(map_core_error)?;
-            Ok(PairingInfo::from(&snapshot))
-        })
+        let (core, _) = self.active_core()?;
+        let snapshot = self
+            .runtime
+            .block_on(core.accept_pairing(uuid))
+            .map_err(map_core_error)?;
+        Ok(PairingInfo::from(&snapshot))
     }
 
     pub fn cancel_pairing(&self, pairing_id: &str) -> Result<PairingInfo, EngineError> {
         let uuid = parse_uuid(pairing_id)?;
-        self.with_active(|active, runtime| {
-            let snapshot = runtime
-                .block_on(active.core.cancel_pairing(uuid))
-                .map_err(map_core_error)?;
-            Ok(PairingInfo::from(&snapshot))
-        })
+        let (core, _) = self.active_core()?;
+        let snapshot = self
+            .runtime
+            .block_on(core.cancel_pairing(uuid))
+            .map_err(map_core_error)?;
+        Ok(PairingInfo::from(&snapshot))
     }
 
     pub fn forget_device(&self, device_id: &str) -> Result<(), EngineError> {
-        self.with_active(|active, runtime| {
-            runtime
-                .block_on(active.core.forget_device(device_id))
-                .map_err(map_core_error)
-        })
+        let (core, _) = self.active_core()?;
+        self.runtime
+            .block_on(core.forget_device(device_id))
+            .map_err(map_core_error)
     }
 
     pub fn send_file(&self, device_id: &str, file_path: &str) -> Result<String, EngineError> {
-        self.with_active(|active, runtime| {
-            let ctx = active.core.plugin_context();
-            let path = PathBuf::from(file_path);
-            let snapshot = runtime
-                .block_on(share::send_path(&ctx, device_id, &path))
-                .map_err(map_send_path_error)?;
-            Ok(snapshot.id.to_string())
-        })
+        let (core, _) = self.active_core()?;
+        let ctx = core.plugin_context();
+        let path = PathBuf::from(file_path);
+        let snapshot = self
+            .runtime
+            .block_on(share::send_path(&ctx, device_id, &path))
+            .map_err(map_send_path_error)?;
+        Ok(snapshot.id.to_string())
     }
 
     pub fn cancel_transfer(&self, transfer_id: &str) -> Result<TransferInfo, EngineError> {
         let uuid = parse_uuid(transfer_id)?;
-        self.with_active(|active, _| {
-            let snapshot = active.core.cancel_transfer(uuid).map_err(map_core_error)?;
-            Ok(TransferInfo::from(&snapshot))
-        })
+        let (core, _) = self.active_core()?;
+        let snapshot = core.cancel_transfer(uuid).map_err(map_core_error)?;
+        Ok(TransferInfo::from(&snapshot))
     }
 
     pub fn send_clipboard(&self, device_id: &str, text: String) -> Result<(), EngineError> {
@@ -272,15 +361,14 @@ impl EngineRuntime {
                 limit: clipboard::MAX_CLIPBOARD_TEXT_BYTES,
             }));
         }
-        self.with_active(|active, _| {
-            let ctx = active.core.plugin_context();
-            let timestamp = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |time| time.as_millis() as u64);
-            let packet = clipboard::build_packet(timestamp, text)
-                .map_err(|_| map_core_error(CoreError::Internal))?;
-            ctx.send(device_id, packet).map_err(map_core_error)
-        })
+        let (core, _) = self.active_core()?;
+        let ctx = core.plugin_context();
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |time| time.as_millis() as u64);
+        let packet = clipboard::build_packet(timestamp, text)
+            .map_err(|_| map_core_error(CoreError::Internal))?;
+        ctx.send(device_id, packet).map_err(map_core_error)
     }
 
     pub fn clipboard_sync_enabled(&self) -> Result<bool, EngineError> {
@@ -291,22 +379,22 @@ impl EngineRuntime {
     }
 
     pub fn set_clipboard_sync_enabled(&self, enabled: bool) -> Result<(), EngineError> {
-        self.with_active(|active, runtime| {
-            let ctx = active.core.plugin_context();
-            runtime
-                .block_on(active.clipboard.set_sync_enabled(&ctx, enabled))
-                .map(|_| ())
-                .map_err(map_clipboard_error)
-        })
+        let (core, clipboard) =
+            self.with_active(|active, _| Ok((active.core.clone(), active.clipboard.clone())))?;
+        let ctx = core.plugin_context();
+        self.runtime
+            .block_on(clipboard.set_sync_enabled(&ctx, enabled))
+            .map(|_| ())
+            .map_err(map_clipboard_error)
     }
 
     pub fn set_notifications_enabled(&self, device_id: &str, enabled: bool) -> Result<(), EngineError> {
-        self.with_active(|active, runtime| {
-            let ctx = active.core.plugin_context();
-            runtime
-                .block_on(active.notifications.set_enabled(&ctx, device_id, enabled))
-                .map_err(map_notification_error)
-        })
+        let (core, notifications) =
+            self.with_active(|active, _| Ok((active.core.clone(), active.notifications.clone())))?;
+        let ctx = core.plugin_context();
+        self.runtime
+            .block_on(notifications.set_enabled(&ctx, device_id, enabled))
+            .map_err(map_notification_error)
     }
 
     pub fn reply_notification(
@@ -347,6 +435,7 @@ impl Drop for EngineRuntime {
         if let Ok(mut guard) = self.state.lock()
             && let Some(active) = guard.take()
         {
+            let _ = active.shutdown_tx.send(true);
             active.event_task.abort();
             let _ = self.runtime.block_on(active.service.shutdown());
         }
@@ -388,7 +477,10 @@ fn map_core_event(event: EventData) -> Option<EngineEvent> {
         EventData::TransferFailed(transfer) => Some(EngineEvent::TransferFailed {
             transfer: TransferInfo::from(&transfer),
         }),
-        EventData::SettingsChanged(_) => None,
+        EventData::SettingsChanged(settings) => Some(EngineEvent::SettingsChanged {
+            device_name: settings.device_name,
+            download_dir: settings.download_dir.to_string_lossy().into_owned(),
+        }),
         EventData::Plugin(plugin_event) => {
             if let Some(posted) = plugin_event.decode::<NotificationPosted>() {
                 return Some(EngineEvent::NotificationPosted {
@@ -440,6 +532,7 @@ fn map_core_error(error: CoreError) -> EngineError {
         | CoreError::InvalidDownloadDir
         | CoreError::InvalidSettings
         | CoreError::InvalidDiscoveryAddress
+        | CoreError::TooManyAddresses
         | CoreError::InvalidPairingDirection
         | CoreError::InvalidPairingState
         | CoreError::InvalidTransferState

@@ -13,7 +13,7 @@ use ferry::protocol::DeviceType as FerryDeviceType;
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct EngineConfig {
     pub data_dir: String,
-    pub download_dir: String,
+    pub download_dir: Option<String>,
     pub device_name: Option<String>,
     pub enable_system_clipboard: bool,
     pub discovery_loopback: bool,
@@ -110,6 +110,7 @@ pub struct DeviceInfo {
     pub current_call: Option<CallAlert>,
     pub incoming_capabilities: Vec<String>,
     pub outgoing_capabilities: Vec<String>,
+    pub saved_addresses: Vec<String>,
     pub notifications_enabled: bool,
 }
 
@@ -128,6 +129,11 @@ impl From<&DeviceSnapshot> for DeviceInfo {
             current_call: Call::of(snapshot).map(Into::into),
             incoming_capabilities: snapshot.incoming_capabilities.clone(),
             outgoing_capabilities: snapshot.outgoing_capabilities.clone(),
+            saved_addresses: snapshot
+                .addresses
+                .iter()
+                .map(|host| host.as_str().to_owned())
+                .collect(),
             notifications_enabled: notifications::enabled(snapshot),
         }
     }
@@ -321,6 +327,7 @@ pub enum EngineEvent {
     NotificationRemoved { device_id: String, notification_id: String },
     CallMissed { device_id: String, caller: Option<String> },
     ClipboardUpdated { text: String },
+    SettingsChanged { device_name: String, download_dir: String },
     EventsLagged { dropped: u64 },
 }
 
