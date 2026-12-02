@@ -3,6 +3,7 @@ package com.androidmac.companion
 import com.androidmac.companion.protocol.BatteryBody
 import com.androidmac.companion.protocol.DeviceType
 import com.androidmac.companion.protocol.IdentityBody
+import com.androidmac.companion.protocol.TrustedPeerRecord
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,6 +24,7 @@ data class PeerMacDevice(
     val tcpPort: Int,
     val paired: Boolean = false,
     val connected: Boolean = false,
+    val certificateMismatch: Boolean = false,
     val lastSeenMs: Long = System.currentTimeMillis()
 )
 
@@ -86,18 +88,19 @@ class CompanionStateRepository(
         authenticated: Boolean = false
     ) {
         if (identity.deviceId == _state.value.localDeviceId) return
-        val port = identity.tcpPort ?: 1716
         _state.update { current ->
             val existing = current.peers.find { it.deviceId == identity.deviceId }
             if (!authenticated && existing?.connected == true) return@update current
+            val port = identity.tcpPort ?: existing?.tcpPort ?: 1716
             val updatedPeer = PeerMacDevice(
                 deviceId = identity.deviceId,
                 deviceName = identity.deviceName,
                 deviceType = identity.deviceType,
-                address = hostAddress,
+                address = hostAddress.ifEmpty { existing?.address.orEmpty() },
                 tcpPort = port,
                 paired = paired,
                 connected = authenticated,
+                certificateMismatch = if (authenticated) false else existing?.certificateMismatch == true,
                 lastSeenMs = System.currentTimeMillis()
             )
             val remaining = current.peers.filterNot { it.deviceId == identity.deviceId }
@@ -105,6 +108,56 @@ class CompanionStateRepository(
                 peers.filter { it.paired || it.connected } +
                     peers.filterNot { it.paired || it.connected }.take(24)
             })
+        }
+    }
+
+    fun restoreTrustedPeers(records: List<TrustedPeerRecord>) {
+        if (records.isEmpty()) return
+        _state.update { current ->
+            val byId = current.peers.associateBy { it.deviceId }.toMutableMap()
+            for (record in records) {
+                if (record.deviceId == current.localDeviceId) continue
+                val existing = byId[record.deviceId]
+                if (existing == null) {
+                    byId[record.deviceId] = PeerMacDevice(
+                        deviceId = record.deviceId,
+                        deviceName = record.deviceName,
+                        deviceType = record.deviceType,
+                        address = record.lastAddress.orEmpty(),
+                        tcpPort = record.lastPort ?: 1716,
+                        paired = true,
+                        connected = false,
+                        certificateMismatch = false,
+                        lastSeenMs = 0L
+                    )
+                } else if (!existing.connected && !existing.paired) {
+                    byId[record.deviceId] = existing.copy(paired = true)
+                }
+            }
+            val ordered = byId.values.toList()
+            current.copy(peers = ordered.filter { it.paired || it.connected } +
+                ordered.filterNot { it.paired || it.connected }.take(24))
+        }
+    }
+
+    fun markCertificateMismatch(identity: IdentityBody, hostAddress: String) {
+        if (identity.deviceId == _state.value.localDeviceId) return
+        _state.update { current ->
+            val existing = current.peers.find { it.deviceId == identity.deviceId }
+            val port = identity.tcpPort ?: existing?.tcpPort ?: 1716
+            val updated = PeerMacDevice(
+                deviceId = identity.deviceId,
+                deviceName = identity.deviceName,
+                deviceType = identity.deviceType,
+                address = hostAddress.ifEmpty { existing?.address.orEmpty() },
+                tcpPort = port,
+                paired = true,
+                connected = false,
+                certificateMismatch = true,
+                lastSeenMs = System.currentTimeMillis()
+            )
+            val remaining = current.peers.filterNot { it.deviceId == identity.deviceId }
+            current.copy(peers = listOf(updated) + remaining)
         }
     }
 
@@ -128,7 +181,14 @@ class CompanionStateRepository(
     fun markPaired(deviceId: String, paired: Boolean) {
         _state.update { current ->
             val updated = current.peers.map { peer ->
-                if (peer.deviceId == deviceId) peer.copy(paired = paired) else peer
+                if (peer.deviceId == deviceId) {
+                    peer.copy(
+                        paired = paired,
+                        certificateMismatch = if (!paired) false else peer.certificateMismatch
+                    )
+                } else {
+                    peer
+                }
             }
             current.copy(
                 peers = updated,

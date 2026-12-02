@@ -1,6 +1,7 @@
 package com.androidmac.companion.protocol
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
@@ -11,6 +12,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.nio.file.Path
 import java.security.KeyStore
+import java.security.cert.X509Certificate
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
@@ -58,7 +60,7 @@ class ControlHandshakeTest {
                 val acceptor = executor.submit {
                     listener.accept().use { raw ->
                         raw.soTimeout = 5_000
-                        assertThrows(SSLException::class.java) {
+                        assertThrows(PeerCertificateMismatchException::class.java) {
                             PeerTls(macKey).handshake(raw, true, phone.deviceId, macKey.certificate.encoded)
                         }
                     }
@@ -79,6 +81,102 @@ class ControlHandshakeTest {
     }
 
     @Test
+    fun extractsCommonNameAcrossMultiRdnAndEcCertificates() {
+        val singleCn = identityKey(phone.deviceId, dname = "CN=${phone.deviceId}").certificate as X509Certificate
+        assertEquals(phone.deviceId, extractSingleCommonName(singleCn))
+
+        val kdeStyle = identityKey(
+            phone.deviceId,
+            dname = "CN=${phone.deviceId}, O=KDE, OU=KDE Connect"
+        ).certificate as X509Certificate
+        assertEquals(phone.deviceId, extractSingleCommonName(kdeStyle))
+
+        val multiCn = identityKey(
+            phone.deviceId,
+            dname = "CN=${phone.deviceId}, CN=extra"
+        ).certificate as X509Certificate
+        assertNull(extractSingleCommonName(multiCn))
+
+        val ecPhone = identityKey(phone.deviceId, keyAlg = "EC", keySize = 256, dname = "CN=${phone.deviceId}, O=KDE")
+        val ecMac = identityKey(mac.deviceId, keyAlg = "EC", keySize = 256, dname = "CN=${mac.deviceId}, O=KDE")
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { listener ->
+                val acceptor = executor.submit {
+                    listener.accept().use { raw ->
+                        raw.soTimeout = 5_000
+                        val announced = ControlHandshake.readDialIdentity(raw.getInputStream(), mac)
+                        PeerTls(ecMac).handshake(raw, true, phone.deviceId, ecPhone.certificate.encoded).use { tls ->
+                            val input = tls.getInputStream().buffered()
+                            val authenticated = ControlHandshake.exchangeIdentity(input, tls.getOutputStream(), mac, announced)
+                            assertEquals(phone, authenticated)
+                        }
+                    }
+                }
+                Socket(InetAddress.getLoopbackAddress(), listener.localPort).use { raw ->
+                    raw.soTimeout = 5_000
+                    ControlHandshake.writeDialIdentity(raw.getOutputStream(), phone, mac)
+                    PeerTls(ecPhone).handshake(raw, false, mac.deviceId, ecMac.certificate.encoded).use { tls ->
+                        val authenticated = ControlHandshake.exchangeIdentity(tls.getInputStream(), tls.getOutputStream(), phone, mac)
+                        assertEquals(mac, authenticated)
+                    }
+                }
+                acceptor.get(10, TimeUnit.SECONDS)
+            }
+
+            // Verify client-side pin mismatch also throws PeerCertificateMismatchException directly.
+            ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { listener ->
+                val acceptor = executor.submit {
+                    listener.accept().use { raw ->
+                        raw.soTimeout = 5_000
+                        runCatching {
+                            PeerTls(ecMac).handshake(raw, false, phone.deviceId, null).close()
+                        }
+                    }
+                }
+                Socket(InetAddress.getLoopbackAddress(), listener.localPort).use { raw ->
+                    raw.soTimeout = 5_000
+                    assertThrows(PeerCertificateMismatchException::class.java) {
+                        PeerTls(ecPhone).handshake(raw, true, mac.deviceId, ecPhone.certificate.encoded)
+                    }
+                }
+                acceptor.get(10, TimeUnit.SECONDS)
+            }
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun decodesStrictDiscoveryDatagramsAndSanitizesDeviceNames() {
+        val validLine = PacketCodec.encodeLine(ControlHandshake.packet(phone.copy(tcpPort = 1716)))
+        val validBytes = validLine.toByteArray(Charsets.UTF_8)
+        assertEquals(1716, PacketCodec.decodeDiscoveryDatagram(validBytes, validBytes.size).tcpPort)
+
+        val noNewline = validLine.trimEnd('\n').toByteArray(Charsets.UTF_8)
+        assertEquals(1716, PacketCodec.decodeDiscoveryDatagram(noNewline, noNewline.size).tcpPort)
+
+        val multiLine = (validLine + validLine).toByteArray(Charsets.UTF_8)
+        assertThrows(IllegalArgumentException::class.java) {
+            PacketCodec.decodeDiscoveryDatagram(multiLine, multiLine.size)
+        }
+
+        val badUtf8 = byteArrayOf(0xFF.toByte(), 0xFE.toByte(), '\n'.code.toByte())
+        assertThrows(Exception::class.java) {
+            PacketCodec.decodeDiscoveryDatagram(badUtf8, badUtf8.size)
+        }
+
+        val badPort = PacketCodec.encodeLine(ControlHandshake.packet(phone.copy(tcpPort = 9999))).toByteArray(Charsets.UTF_8)
+        assertThrows(IllegalArgumentException::class.java) {
+            PacketCodec.decodeDiscoveryDatagram(badPort, badPort.size)
+        }
+
+        assertEquals("Pixel 9 Pro", PacketCodec.sanitizeDeviceName("Pixel: 9 (Pro)!"))
+        assertEquals("Android Phone", PacketCodec.sanitizeDeviceName("...!!!"))
+        assertEquals(32, PacketCodec.sanitizeDeviceName("a".repeat(40)).length)
+    }
+
+    @Test
     fun boundsFramesAndMatchesFerrysPairingCode() {
         val first = "alpha".toByteArray()
         val second = "beta".toByteArray()
@@ -92,13 +190,18 @@ class ControlHandshakeTest {
         assertEquals("8", ControlHandshake.readDialIdentity(numeric.byteInputStream(), mac).targetProtocolVersion)
     }
 
-    private fun identityKey(deviceId: String): KeyStore.PrivateKeyEntry {
-        val file = temporary.root.toPath().resolve("$deviceId.p12")
+    private fun identityKey(
+        deviceId: String,
+        keyAlg: String = "RSA",
+        keySize: Int = 2048,
+        dname: String = "CN=$deviceId"
+    ): KeyStore.PrivateKeyEntry {
+        val file = temporary.root.toPath().resolve("$deviceId-$keyAlg-${System.nanoTime()}.p12")
         val keytool = Path.of(System.getProperty("java.home"), "bin", "keytool")
         val process = ProcessBuilder(
             keytool.toString(), "-genkeypair", "-storetype", "PKCS12", "-keystore", file.toString(),
-            "-storepass", "testing", "-alias", "peer", "-keyalg", "RSA",
-            "-keysize", "2048", "-dname", "CN=$deviceId", "-validity", "2"
+            "-storepass", "testing", "-alias", "peer", "-keyalg", keyAlg,
+            "-keysize", keySize.toString(), "-dname", dname, "-validity", "2"
         ).redirectErrorStream(true).start()
         check(process.waitFor(20, TimeUnit.SECONDS)) { "keytool did not finish" }
         check(process.exitValue() == 0) { process.inputStream.bufferedReader().readText() }

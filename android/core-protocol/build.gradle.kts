@@ -8,6 +8,13 @@ kotlin {
 }
 
 dependencies {
+    implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
     testImplementation(libs.junit)
+}
+
+tasks.withType<Test>().configureEach {
+    System.getProperty("ferry.interop.bin")?.let { bin ->
+        systemProperty("ferry.interop.bin", bin)
+    }
 }

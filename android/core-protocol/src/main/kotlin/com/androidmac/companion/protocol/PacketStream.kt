@@ -6,6 +6,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicLong
 
@@ -24,7 +25,10 @@ fun InputStream.readPacket(maxBytes: Int = MAX_PACKET_BYTES): KdeConnectPacket? 
         when (val byte = read()) {
             -1 -> if (line.size() == 0) return null else throw EOFException("Incomplete packet")
             '\n'.code -> {
-                val text = Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(line.toByteArray()))
+                val text = Charsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(line.toByteArray()))
                 return PacketCodec.decode(text.toString())
             }
             else -> {

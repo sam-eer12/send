@@ -7,10 +7,15 @@ import com.androidmac.companion.CompanionStateRepository
 import com.androidmac.companion.FileTransferState
 import com.androidmac.companion.TransferStatus
 import com.androidmac.companion.platform.ShareTransferAdapter
+import com.androidmac.companion.protocol.HANDSHAKE_TIMEOUT_MS
 import com.androidmac.companion.protocol.KdeConnectPacket
+import com.androidmac.companion.protocol.LanSession
+import com.androidmac.companion.protocol.PEER_PORTS
 import com.androidmac.companion.protocol.PacketCodec
 import com.androidmac.companion.protocol.ProtocolConstants.TYPE_SHARE_REQUEST
 import com.androidmac.companion.protocol.ShareRequestBody
+import com.androidmac.companion.protocol.SocketGroup
+import com.androidmac.companion.protocol.bindPeerPort
 import com.androidmac.companion.protocol.nextPacketId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -95,7 +100,7 @@ internal class FileTransfers(
 
     fun offer(session: LanSession, packet: KdeConnectPacket, body: ShareRequestBody) {
         val name = body.filename ?: return
-        val port = packet.payloadTransferInfo?.port?.takeIf { it in peerPorts } ?: return
+        val port = packet.payloadTransferInfo?.port?.takeIf { it in PEER_PORTS } ?: return
         val size = packet.payloadSize?.takeIf { it >= 0 } ?: return
         val transfer = register(session, ShareTransferAdapter.sanitizeFilename(name), size, TransferStatus.Offered)
             ?: return
@@ -203,6 +208,8 @@ internal class FileTransfers(
             val success = track(transfer, listener.accept()) { client ->
                 if (client.inetAddress != transfer.session.address) return@track false
                 client.soTimeout = remaining.toInt()
+                client.tcpNoDelay = true
+                client.keepAlive = true
                 val payload = try {
                     transfer.session.securePayload(client, client = false)
                 } catch (_: SSLException) {
@@ -224,6 +231,8 @@ internal class FileTransfers(
         track(transfer, Socket()) { socket ->
             socket.connect(InetSocketAddress(transfer.session.address, port), HANDSHAKE_TIMEOUT_MS)
             socket.soTimeout = HANDSHAKE_TIMEOUT_MS
+            socket.tcpNoDelay = true
+            socket.keepAlive = true
             transfer.session.securePayload(socket, client = true).use { payload ->
                 payload.soTimeout = PAYLOAD_TIMEOUT_MS
                 val (uri, output) = ShareTransferAdapter.createIncomingDownload(context, transfer.state.name)

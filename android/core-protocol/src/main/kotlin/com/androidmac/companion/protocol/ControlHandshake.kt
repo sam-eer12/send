@@ -25,12 +25,14 @@ object ControlHandshake {
         input: InputStream,
         output: OutputStream,
         local: IdentityBody,
-        plaintextPeer: IdentityBody
+        plaintextPeer: IdentityBody,
+        minProtocolVersion: Int = ProtocolConstants.PROTOCOL_VERSION
     ): IdentityBody {
         output.writePacket(packet(local), MAX_IDENTITY_BYTES)
         val authenticated = readIdentity(input)
         require(authenticated.deviceId == plaintextPeer.deviceId)
         require(authenticated.protocolVersion == plaintextPeer.protocolVersion)
+        require(authenticated.protocolVersion >= minProtocolVersion)
         return authenticated
     }
 

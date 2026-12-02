@@ -11,12 +11,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.androidmac.companion.CompanionUiState
@@ -40,8 +45,49 @@ fun DevicesScreen(
     onAcceptPendingPairing: (String) -> Unit,
     onDeclinePendingPairing: () -> Unit,
     onAnswerTransfer: (String, Boolean) -> Unit,
-    onCancelTransfer: (String) -> Unit
+    onCancelTransfer: (String) -> Unit,
+    onRefreshDiscovery: () -> Unit = {},
+    onConnectByAddress: (String) -> Unit = {}
 ) {
+    var showConnectByIpDialog by remember { mutableStateOf(false) }
+    var hostInput by remember { mutableStateOf("") }
+
+    if (showConnectByIpDialog) {
+        AlertDialog(
+            onDismissRequest = { showConnectByIpDialog = false },
+            title = { Text("Connect by IP or Hostname") },
+            text = {
+                OutlinedTextField(
+                    value = hostInput,
+                    onValueChange = { hostInput = it },
+                    label = { Text("IPv4 address or hostname") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val trimmed = hostInput.trim()
+                        if (trimmed.isNotEmpty()) {
+                            onConnectByAddress(trimmed)
+                            showConnectByIpDialog = false
+                            hostInput = ""
+                        }
+                    },
+                    enabled = hostInput.isNotBlank()
+                ) {
+                    Text("Connect")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConnectByIpDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
     val pending = uiState.pendingPairing
     if (pending != null) {
         AlertDialog(
@@ -132,7 +178,20 @@ fun DevicesScreen(
         }
 
         item {
-            Text("Macs on Local Network", style = MaterialTheme.typography.titleMedium)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("Macs on Local Network", style = MaterialTheme.typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = onRefreshDiscovery) {
+                        Text("Refresh")
+                    }
+                    TextButton(onClick = { showConnectByIpDialog = true }) {
+                        Text("Connect by IP")
+                    }
+                }
+            }
         }
 
         if (uiState.peers.isEmpty()) {
@@ -155,6 +214,7 @@ fun DevicesScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(peer.deviceName, style = MaterialTheme.typography.titleSmall)
                             val status = when {
+                                peer.certificateMismatch -> "Certificate changed · Unpair to re-pair"
                                 peer.paired && peer.connected -> "Connected"
                                 peer.paired -> "Paired · offline"
                                 peer.connected -> "Ready to pair"
@@ -163,7 +223,11 @@ fun DevicesScreen(
                             Text(
                                 status,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (peer.certificateMismatch) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
                             )
                         }
                         if (peer.paired) {

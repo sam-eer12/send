@@ -2,6 +2,7 @@ package com.androidmac.companion
 
 import android.app.Application
 import android.os.Build
+import com.androidmac.companion.protocol.PacketCodec
 import com.androidmac.companion.service.CompanionBackend
 import java.util.UUID
 
@@ -19,9 +20,7 @@ class CompanionApplication : Application() {
             generated
         }
         val rawName = "${Build.MANUFACTURER} ${Build.MODEL}".trim().ifEmpty { "Android Phone" }
-        val sanitizedName = rawName.replace(Regex("""["',;:.!?()\[\]<>]"""), "")
-            .take(32)
-            .ifBlank { "Android Phone" }
+        val sanitizedName = PacketCodec.sanitizeDeviceName(rawName, "Android Phone")
 
         stateRepository = CompanionStateRepository(
             localDeviceId = deviceId,

@@ -12,6 +12,11 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
@@ -35,6 +40,29 @@ class CompanionConnectionService : Service() {
     private var userStopped = false
     private var monitoringCalls = false
     private var wifiBroadcasts: WifiManager.MulticastLock? = null
+    private var connectivityManager: ConnectivityManager? = null
+    private var networkCallbackRegistered = false
+    private val activeLanNetworks = mutableSetOf<Network>()
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            synchronized(activeLanNetworks) { activeLanNetworks.add(network) }
+            backend?.onNetworkChanged()
+        }
+
+        override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+            backend?.onNetworkChanged()
+        }
+
+        override fun onLost(network: Network) {
+            val empty = synchronized(activeLanNetworks) {
+                activeLanNetworks.remove(network)
+                activeLanNetworks.isEmpty()
+            }
+            if (empty) {
+                backend?.onNetworkLost()
+            }
+        }
+    }
     private val callReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val state = intent.getStringExtra(TelephonyManager.EXTRA_STATE) ?: return
@@ -78,6 +106,7 @@ class CompanionConnectionService : Service() {
             backend = started
             app.backend = started
             started.start()
+            registerLanCallback()
         }
 
         if (batteryMonitor == null) {
@@ -105,6 +134,7 @@ class CompanionConnectionService : Service() {
         batteryMonitor?.stop()
         batteryMonitor = null
         if (monitoringCalls) unregisterReceiver(callReceiver)
+        unregisterLanCallback()
         serviceScope.cancel()
         if (!userStopped) {
             app.stateRepository.setServiceState(
@@ -113,6 +143,28 @@ class CompanionConnectionService : Service() {
             )
         }
         super.onDestroy()
+    }
+
+    private fun registerLanCallback() {
+        if (networkCallbackRegistered) return
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        val request = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
+            .build()
+        runCatching {
+            cm.registerNetworkCallback(request, networkCallback)
+            connectivityManager = cm
+            networkCallbackRegistered = true
+        }
+    }
+
+    private fun unregisterLanCallback() {
+        if (!networkCallbackRegistered) return
+        runCatching { connectivityManager?.unregisterNetworkCallback(networkCallback) }
+        networkCallbackRegistered = false
+        connectivityManager = null
+        synchronized(activeLanNetworks) { activeLanNetworks.clear() }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

@@ -251,7 +251,9 @@ private fun CompanionRoot(
                         uiState.pendingPairing?.let { app.backend?.answerPairing(it.deviceId, false) }
                     },
                     onAnswerTransfer = { id, accept -> app.backend?.answerTransfer(id, accept) },
-                    onCancelTransfer = { id -> app.backend?.cancelTransfer(id) }
+                    onCancelTransfer = { id -> app.backend?.cancelTransfer(id) },
+                    onRefreshDiscovery = { app.backend?.refreshDiscovery() },
+                    onConnectByAddress = { host -> app.backend?.connectByAddress(host) }
                 )
                 Screen.NotificationFilters -> NotificationFilterScreen(
                     installedApps = installedApps,

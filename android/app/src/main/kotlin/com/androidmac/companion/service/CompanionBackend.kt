@@ -10,8 +10,12 @@ import com.androidmac.companion.platform.ClipboardAdapter
 import com.androidmac.companion.protocol.BatteryBody
 import com.androidmac.companion.protocol.ClipboardBody
 import com.androidmac.companion.protocol.ClipboardConnectBody
+import com.androidmac.companion.protocol.DeviceType
 import com.androidmac.companion.protocol.IdentityBody
 import com.androidmac.companion.protocol.KdeConnectPacket
+import com.androidmac.companion.protocol.LanConfig
+import com.androidmac.companion.protocol.LanSession
+import com.androidmac.companion.protocol.LanTransport
 import com.androidmac.companion.protocol.NotificationBody
 import com.androidmac.companion.protocol.NotificationReplyBody
 import com.androidmac.companion.protocol.NotificationRequestBody
@@ -21,12 +25,11 @@ import com.androidmac.companion.protocol.PeerTls
 import com.androidmac.companion.protocol.ProtocolConstants
 import com.androidmac.companion.protocol.ShareRequestBody
 import com.androidmac.companion.protocol.TelephonyBody
+import com.androidmac.companion.protocol.TrustedPeerRecord
 import com.androidmac.companion.protocol.nextPacketId
 import com.androidmac.companion.protocol.pairingCode
 import com.androidmac.companion.transport.AndroidIdentity
 import com.androidmac.companion.transport.FileTransfers
-import com.androidmac.companion.transport.LanPeer
-import com.androidmac.companion.transport.LanSession
 import com.androidmac.companion.transport.TrustedPeers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -44,7 +47,7 @@ internal class CompanionBackend(
     private val repo: CompanionStateRepository,
     private val scope: CoroutineScope,
     private val onFailure: () -> Unit
-) : LanPeer.Events, Closeable {
+) : LanTransport.Events, Closeable {
     private class Connection(val session: LanSession) {
         var pairing: PairAttempt? = null
         val delivered = mutableMapOf<String, String?>()
@@ -56,7 +59,7 @@ internal class CompanionBackend(
     private val local = repo.state.value
     private val connections = ConcurrentHashMap<String, Connection>()
     private val transfers = FileTransfers(context, repo, scope)
-    @Volatile private var peer: LanPeer? = null
+    @Volatile private var peer: LanTransport? = null
     @Volatile private var closed = false
     @Volatile private var lastRemoteClipboard: String? = null
     @Volatile private var callState: TelephonyBody? = null
@@ -64,8 +67,16 @@ internal class CompanionBackend(
     fun start() {
         scope.launch(Dispatchers.IO) {
             try {
+                repo.restoreTrustedPeers(trust.all())
                 val tls = PeerTls(AndroidIdentity.load(local.localDeviceId))
-                val transport = LanPeer(scope, tls, trust, local.localDeviceId, local.localDeviceName, this@CompanionBackend)
+                val identity = IdentityBody(
+                    deviceId = local.localDeviceId,
+                    deviceName = local.localDeviceName,
+                    deviceType = DeviceType.PHONE,
+                    incomingCapabilities = ProtocolConstants.defaultIncomingCapabilities,
+                    outgoingCapabilities = ProtocolConstants.defaultOutgoingCapabilities
+                )
+                val transport = LanTransport(scope, tls, trust, identity, this@CompanionBackend, LanConfig())
                 synchronized(this@CompanionBackend) {
                     if (closed) return@launch
                     peer = transport
@@ -81,6 +92,37 @@ internal class CompanionBackend(
                 failed()
             }
         }
+    }
+
+    fun refreshDiscovery() {
+        peer?.announceNow()
+    }
+
+    fun connectByAddress(host: String) {
+        val trimmed = host.trim()
+        if (trimmed.isEmpty()) return
+        val activePeer = peer
+        if (activePeer == null) {
+            repo.setPendingShareSummary("Start the local link to connect by address.")
+            return
+        }
+        scope.launch(Dispatchers.IO) {
+            if (closed) return@launch
+            repo.setPendingShareSummary("Connecting to $trimmed…")
+            val ok = activePeer.announceTo(trimmed)
+            repo.setPendingShareSummary(
+                if (ok) "Sent discovery request to $trimmed."
+                else "Could not resolve an IPv4 address for $trimmed."
+            )
+        }
+    }
+
+    fun onNetworkChanged() {
+        peer?.onNetworkChanged()
+    }
+
+    fun onNetworkLost() {
+        peer?.onNetworkLost()
     }
 
     fun requestPairing(id: String) = command("Pairing request failed.") {
@@ -102,7 +144,7 @@ internal class CompanionBackend(
                 sendPair(connection.session, false)
             } else if (pair.incoming) {
                 val session = connection.session
-                trust.remember(id, session.certificate.encoded)
+                trust.remember(buildTrustedRecord(session))
                 try {
                     sendPair(session, true)
                 } catch (failure: IOException) {
@@ -120,12 +162,16 @@ internal class CompanionBackend(
         if (connection == null) {
             trust.forget(id)
             repo.markPaired(id, false)
+            peer?.resetBackoff(id)
+            peer?.announceNow()
             return@command
         }
         synchronized(connection) {
             removeTrust(connection)
             sendPair(connection.session, false)
         }
+        peer?.resetBackoff(id)
+        peer?.announceNow()
     }
 
     fun updateBattery(battery: BatteryBody) {
@@ -197,11 +243,27 @@ internal class CompanionBackend(
             return
         }
         val connection = Connection(session)
-        connections[session.id] = connection
+        val previous = connections.put(session.id, connection)
+        if (previous != null && previous.session !== session) {
+            synchronized(previous) {
+                clearPairing(previous)
+                transfers.detach(previous.session)
+            }
+            runCatching { previous.session.close() }
+        }
         repo.upsertDiscoveredPeer(session.identity, session.address.hostAddress.orEmpty(), session.paired, authenticated = true)
         updateServiceState()
         synchronized(connection) {
             if (session.paired) publishStatus(connection)
+        }
+    }
+
+    override fun certificateMismatch(identity: IdentityBody, address: InetAddress) {
+        if (!closed && isDesktop(identity)) {
+            repo.markCertificateMismatch(identity, address.hostAddress.orEmpty())
+            repo.setPendingShareSummary(
+                "Security check failed for ${identity.deviceName}. Unpair and pair again."
+            )
         }
     }
 
@@ -264,7 +326,7 @@ internal class CompanionBackend(
         val attempt = connection.pairing
         if (attempt != null) {
             if (!attempt.incoming && body.timestamp == null && SystemClock.elapsedRealtime() < attempt.expiresAt) {
-                trust.remember(session.id, session.certificate.encoded)
+                trust.remember(buildTrustedRecord(session))
                 paired(connection)
             }
             return
@@ -434,9 +496,23 @@ internal class CompanionBackend(
         }
     }
 
+    private fun buildTrustedRecord(session: LanSession): TrustedPeerRecord {
+        val knownPort = session.identity.tcpPort
+            ?: repo.state.value.peers.firstOrNull { it.deviceId == session.id }?.tcpPort
+        return TrustedPeerRecord(
+            deviceId = session.id,
+            certificateDer = session.certificate.encoded,
+            deviceName = session.identity.deviceName,
+            deviceType = session.identity.deviceType,
+            lastTrustedProtocolVersion = session.identity.protocolVersion,
+            lastAddress = session.address.hostAddress,
+            lastPort = knownPort
+        )
+    }
+
     private fun isDesktop(identity: IdentityBody): Boolean =
-        identity.deviceType == com.androidmac.companion.protocol.DeviceType.DESKTOP ||
-            identity.deviceType == com.androidmac.companion.protocol.DeviceType.LAPTOP
+        identity.deviceType == DeviceType.DESKTOP ||
+            identity.deviceType == DeviceType.LAPTOP
 
     private companion object {
         const val PAIR_TIMEOUT_MS = 30_000L
