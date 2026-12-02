@@ -93,6 +93,10 @@ impl CompanionEngine {
         self.inner.set_clipboard_sync_enabled(enabled)
     }
 
+    pub fn clipboard_sync_enabled(&self) -> Result<bool, EngineError> {
+        self.inner.clipboard_sync_enabled()
+    }
+
     pub fn set_notifications_enabled(
         &self,
         device_id: String,

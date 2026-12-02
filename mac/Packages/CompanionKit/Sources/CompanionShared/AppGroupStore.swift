@@ -12,6 +12,7 @@ public final class AppGroupStore: @unchecked Sendable {
     private let lock = NSLock()
     private var lastSavedSnapshot: BatterySnapshot?
     private var lastReloadDate: Date = .distantPast
+    private var reloadScheduled = false
     private let reloadMinimumInterval: TimeInterval
 
     public init(
@@ -62,6 +63,8 @@ public final class AppGroupStore: @unchecked Sendable {
     }
 
     public func load() -> BatterySnapshot? {
+        lock.lock()
+        defer { lock.unlock() }
         let url = snapshotFileURL()
         guard let data = try? Data(contentsOf: url) else {
             return nil
@@ -72,9 +75,8 @@ public final class AppGroupStore: @unchecked Sendable {
     @discardableResult
     public func save(_ snapshot: BatterySnapshot, requestWidgetReload: Bool = true) throws -> Bool {
         lock.lock()
-        let unchanged = (lastSavedSnapshot == snapshot)
-        lock.unlock()
-        if unchanged {
+        defer { lock.unlock() }
+        if lastSavedSnapshot == snapshot {
             return false
         }
 
@@ -83,19 +85,37 @@ public final class AppGroupStore: @unchecked Sendable {
         let data = try encoder.encode(snapshot)
         try data.write(to: snapshotFileURL(), options: [.atomic])
 
-        var shouldReload = false
-        let now = Date()
-        lock.lock()
         lastSavedSnapshot = snapshot
-        if requestWidgetReload, now.timeIntervalSince(lastReloadDate) >= reloadMinimumInterval {
-            lastReloadDate = now
-            shouldReload = true
-        }
-        lock.unlock()
-
-        if shouldReload, Bundle.main.bundleIdentifier != nil {
-            WidgetCenter.shared.reloadTimelines(ofKind: Self.widgetKind)
+        if requestWidgetReload {
+            scheduleWidgetReload()
         }
         return true
+    }
+
+    public func clear() throws {
+        lock.lock()
+        defer { lock.unlock() }
+        do {
+            try fileManager.removeItem(at: snapshotFileURL())
+        } catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileNoSuchFileError {
+            lastSavedSnapshot = nil
+            return
+        }
+        lastSavedSnapshot = nil
+        scheduleWidgetReload()
+    }
+
+    private func scheduleWidgetReload() {
+        guard !reloadScheduled, Bundle.main.bundleIdentifier != nil else { return }
+        reloadScheduled = true
+        let delay = max(0, reloadMinimumInterval - Date().timeIntervalSince(lastReloadDate))
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            self.reloadScheduled = false
+            self.lastReloadDate = Date()
+            self.lock.unlock()
+            WidgetCenter.shared.reloadTimelines(ofKind: Self.widgetKind)
+        }
     }
 }

@@ -12,6 +12,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -21,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import com.androidmac.companion.CompanionUiState
 import com.androidmac.companion.PeerMacDevice
 import com.androidmac.companion.ServiceConnectionState
+import com.androidmac.companion.TransferStatus
 
 @Composable
 fun DevicesScreen(
@@ -28,27 +30,36 @@ fun DevicesScreen(
     onStartLink: () -> Unit,
     onStopLink: () -> Unit,
     onSendClipboard: () -> Unit,
+    onSendSharedItem: (() -> Unit)?,
     onPickFiles: () -> Unit,
+    onEnableCallAlerts: (() -> Unit)?,
     onOpenNotificationFilters: () -> Unit,
+    onSelectPeer: (PeerMacDevice) -> Unit,
     onPairPeer: (PeerMacDevice) -> Unit,
     onUnpairPeer: (PeerMacDevice) -> Unit,
     onAcceptPendingPairing: (String) -> Unit,
-    onDeclinePendingPairing: () -> Unit
+    onDeclinePendingPairing: () -> Unit,
+    onAnswerTransfer: (String, Boolean) -> Unit,
+    onCancelTransfer: (String) -> Unit
 ) {
     val pending = uiState.pendingPairing
     if (pending != null) {
         AlertDialog(
             onDismissRequest = onDeclinePendingPairing,
             title = { Text("Pair with ${pending.deviceName}?") },
-            text = { Text("Confirm matching verification code: ${pending.verificationCode}") },
+            text = {
+                val instruction = if (pending.incoming) "Check that the codes match before pairing."
+                    else "Check that the codes match and confirm on the Mac."
+                Text("$instruction\n\n${pending.verificationCode}")
+            },
             confirmButton = {
-                Button(onClick = { onAcceptPendingPairing(pending.deviceId) }) {
-                    Text("Pair")
+                if (pending.incoming) {
+                    Button(onClick = { onAcceptPendingPairing(pending.deviceId) }) { Text("Pair") }
                 }
             },
             dismissButton = {
                 TextButton(onClick = onDeclinePendingPairing) {
-                    Text("Decline")
+                    Text(if (pending.incoming) "Decline" else "Cancel")
                 }
             }
         )
@@ -94,6 +105,9 @@ fun DevicesScreen(
                             Text("Notification Apps")
                         }
                     }
+                    onEnableCallAlerts?.let {
+                        OutlinedButton(onClick = it) { Text("Enable Call Alerts") }
+                    }
                 }
             }
         }
@@ -109,6 +123,9 @@ fun DevicesScreen(
                         OutlinedButton(onClick = onPickFiles) {
                             Text("Send Files")
                         }
+                    }
+                    onSendSharedItem?.let {
+                        OutlinedButton(onClick = it) { Text("Send Shared Item") }
                     }
                 }
             }
@@ -137,20 +154,60 @@ fun DevicesScreen(
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(peer.deviceName, style = MaterialTheme.typography.titleSmall)
+                            val status = when {
+                                peer.paired && peer.connected -> "Connected"
+                                peer.paired -> "Paired · offline"
+                                peer.connected -> "Ready to pair"
+                                else -> "Discovered"
+                            }
                             Text(
-                                "${peer.address}:${peer.tcpPort} · ${if (peer.paired) "Paired" else "Discovered"}",
+                                status,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         if (peer.paired) {
-                            OutlinedButton(onClick = { onUnpairPeer(peer) }) {
-                                Text("Unpair")
+                            Column {
+                                if (peer.connected) {
+                                    OutlinedButton(
+                                        onClick = { onSelectPeer(peer) },
+                                        enabled = uiState.selectedPeerId != peer.deviceId
+                                    ) {
+                                        Text(if (uiState.selectedPeerId == peer.deviceId) "Selected" else "Send to this Mac")
+                                    }
+                                }
+                                TextButton(onClick = { onUnpairPeer(peer) }) { Text("Unpair") }
                             }
                         } else {
-                            Button(onClick = { onPairPeer(peer) }) {
+                            Button(onClick = { onPairPeer(peer) }, enabled = peer.connected) {
                                 Text("Pair")
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (uiState.transfers.isNotEmpty()) {
+            item { Text("Transfers", style = MaterialTheme.typography.titleMedium) }
+            items(uiState.transfers, key = { it.id }) { transfer ->
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(transfer.name, style = MaterialTheme.typography.titleSmall)
+                        Text(transfer.status.name)
+                        when (transfer.status) {
+                            TransferStatus.Offered -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = { onAnswerTransfer(transfer.id, true) }) { Text("Accept") }
+                                TextButton(onClick = { onAnswerTransfer(transfer.id, false) }) { Text("Decline") }
+                            }
+                            TransferStatus.Sending, TransferStatus.Receiving -> {
+                                if (transfer.size > 0) LinearProgressIndicator(
+                                    progress = { (transfer.transferred.toDouble() / transfer.size).toFloat() },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                TextButton(onClick = { onCancelTransfer(transfer.id) }) { Text("Cancel") }
+                            }
+                            else -> Unit
                         }
                     }
                 }

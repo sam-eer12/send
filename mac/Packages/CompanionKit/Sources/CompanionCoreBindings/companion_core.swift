@@ -619,6 +619,8 @@ public protocol CompanionEngineProtocol: AnyObject, Sendable {
     
     func cancelTransfer(transferId: String) throws  -> TransferInfo
     
+    func clipboardSyncEnabled() throws  -> Bool
+
     func dismissNotification(deviceId: String, notificationId: String) throws 
     
     func forgetDevice(deviceId: String) throws 
@@ -745,6 +747,15 @@ open func cancelTransfer(transferId: String)throws  -> TransferInfo  {
 })
 }
     
+open func clipboardSyncEnabled()throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeEngineError_lift) {
+        uniffiCallStatus in
+    uniffi_companion_core_fn_method_companionengine_clipboard_sync_enabled(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+
 open func dismissNotification(deviceId: String, notificationId: String)throws   {try rustCallWithError(FfiConverterTypeEngineError_lift) {
         uniffiCallStatus in
     uniffi_companion_core_fn_method_companionengine_dismiss_notification(
@@ -2681,6 +2692,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_companion_core_checksum_method_companionengine_cancel_transfer() != 28611) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_companion_core_checksum_method_companionengine_clipboard_sync_enabled() != 57410) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_companion_core_checksum_method_companionengine_dismiss_notification() != 63056) {

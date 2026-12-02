@@ -22,20 +22,16 @@ object ProtocolConstants {
     const val TYPE_TELEPHONY_REQUEST_MUTE = "kdeconnect.telephony.request_mute"
 
     val defaultIncomingCapabilities = listOf(
-        TYPE_PING,
         TYPE_CLIPBOARD,
         TYPE_CLIPBOARD_CONNECT,
-        TYPE_SHARE_REQUEST,
         TYPE_NOTIFICATION_REQUEST,
-        TYPE_NOTIFICATION_REPLY,
-        TYPE_TELEPHONY_REQUEST_MUTE
+        TYPE_SHARE_REQUEST,
+        TYPE_NOTIFICATION_REPLY
     )
 
     val defaultOutgoingCapabilities = listOf(
-        TYPE_PING,
         TYPE_BATTERY,
         TYPE_CLIPBOARD,
-        TYPE_CLIPBOARD_CONNECT,
         TYPE_NOTIFICATION,
         TYPE_SHARE_REQUEST,
         TYPE_TELEPHONY

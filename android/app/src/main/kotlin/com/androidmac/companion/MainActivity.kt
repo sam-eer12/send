@@ -2,7 +2,6 @@ package com.androidmac.companion
 
 import android.Manifest
 import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -24,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.androidmac.companion.platform.ClipboardAdapter
-import com.androidmac.companion.platform.ShareTransferAdapter
 import com.androidmac.companion.service.CompanionConnectionService
 import com.androidmac.companion.service.CompanionNotificationListener
 import com.androidmac.companion.ui.AppNotificationChoice
@@ -40,6 +38,16 @@ private enum class Screen {
 }
 
 class MainActivity : ComponentActivity() {
+    private sealed interface SharedItem {
+        data class Text(val value: String) : SharedItem
+        data class Files(val uris: List<Uri>) : SharedItem
+    }
+
+    private val companionApp get() = application as CompanionApplication
+    private var pendingShare by mutableStateOf<SharedItem?>(null)
+    private var notificationAccessGranted by mutableStateOf(false)
+    private var callPermissionGranted by mutableStateOf(false)
+
     private val filePickerLauncher = registerForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
@@ -52,28 +60,44 @@ class MainActivity : ComponentActivity() {
         CompanionConnectionService.start(this)
     }
 
+    private val callPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        callPermissionGranted = granted
+        if (granted && companionApp.backend != null) CompanionConnectionService.start(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        handleIncomingShareIntent(intent)
+        if (savedInstanceState == null) handleIncomingShareIntent(intent)
 
-        val repo = (application as CompanionApplication).stateRepository
+        val repo = companionApp.stateRepository
 
         setContent {
             CompanionTheme {
                 CompanionRoot(
                     repo = repo,
-                    notificationAccessGranted = hasNotificationListenerAccess(),
+                    app = companionApp,
+                    notificationAccessGranted = notificationAccessGranted,
+                    callPermissionGranted = callPermissionGranted,
+                    hasPendingShare = pendingShare != null,
+                    openDevices = intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE,
                     installedApps = remember { loadUserApps() },
                     onStartLink = { startLinkWithPermissionCheck() },
                     onStopLink = { CompanionConnectionService.stop(this) },
                     onOpenNotificationSettings = {
                         startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                     },
+                    onEnableCallAlerts = { callPermissionLauncher.launch(Manifest.permission.READ_PHONE_STATE) },
+                    onSendSharedItem = { pendingShare?.let(::sendSharedItem) },
                     onSendClipboard = {
                         val text = ClipboardAdapter.readClipboardText(this)
                         if (text != null) {
-                            repo.setPendingShareSummary("Clipboard ready (${text.length} chars) for paired Mac.")
-                            Toast.makeText(this, "Clipboard ready to send", Toast.LENGTH_SHORT).show()
+                            if (companionApp.backend == null) {
+                                repo.setPendingShareSummary("Start the local link to send clipboard text.")
+                            } else {
+                                companionApp.backend?.sendClipboard(text)
+                            }
                         } else {
                             Toast.makeText(this, "Clipboard has no text", Toast.LENGTH_SHORT).show()
                         }
@@ -82,6 +106,13 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        notificationAccessGranted = hasNotificationListenerAccess()
+        callPermissionGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) ==
+            PackageManager.PERMISSION_GRANTED
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -105,21 +136,13 @@ class MainActivity : ComponentActivity() {
 
     private fun handlePickedFiles(uris: List<Uri>) {
         if (uris.isEmpty()) return
-        val repo = (application as CompanionApplication).stateRepository
-        val count = uris.count { ShareTransferAdapter.inspectOutgoingUri(this, it) != null }
-        repo.setPendingShareSummary("Selected $count file(s) for transfer.")
+        sendSharedItem(SharedItem.Files(uris))
     }
 
     private fun handleIncomingShareIntent(intent: Intent?) {
         if (intent == null) return
-        val repo = (application as CompanionApplication).stateRepository
         when (intent.action) {
             Intent.ACTION_SEND -> {
-                val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
-                if (!sharedText.isNullOrBlank()) {
-                    repo.setPendingShareSummary("Shared text ready (${sharedText.length} chars) to send to Mac.")
-                    return
-                }
                 val uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
                 } else {
@@ -127,8 +150,10 @@ class MainActivity : ComponentActivity() {
                     intent.getParcelableExtra(Intent.EXTRA_STREAM)
                 }
                 if (uri != null) {
-                    ShareTransferAdapter.inspectOutgoingUri(this, uri)
-                    repo.setPendingShareSummary("1 shared file queued for transfer.")
+                    sendSharedItem(SharedItem.Files(listOf(uri)))
+                } else {
+                    val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+                    if (!text.isNullOrEmpty()) sendSharedItem(SharedItem.Text(text))
                 }
             }
             Intent.ACTION_SEND_MULTIPLE -> {
@@ -138,11 +163,20 @@ class MainActivity : ComponentActivity() {
                     @Suppress("DEPRECATION")
                     intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
                 }
-                val count = uris?.size ?: 0
-                if (count > 0) {
-                    repo.setPendingShareSummary("$count shared files queued for transfer.")
-                }
+                if (!uris.isNullOrEmpty()) sendSharedItem(SharedItem.Files(uris))
             }
+        }
+    }
+
+    private fun sendSharedItem(item: SharedItem) {
+        val backend = companionApp.backend
+        val started = when (item) {
+            is SharedItem.Text -> backend?.sendClipboard(item.value, explicitShare = true)
+            is SharedItem.Files -> backend?.sendFiles(item.uris)
+        } == true
+        pendingShare = item.takeUnless { started }
+        if (backend == null) {
+            companionApp.stateRepository.setPendingShareSummary("Start the local link to send the shared item.")
         }
     }
 
@@ -152,8 +186,11 @@ class MainActivity : ComponentActivity() {
 
     private fun loadUserApps(): List<AppNotificationChoice> {
         val pm = packageManager
-        return pm.getInstalledApplications(PackageManager.GET_META_DATA)
-            .filter { (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 && it.packageName != packageName }
+        val launchers = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        return pm.queryIntentActivities(launchers, 0)
+            .map { it.activityInfo.applicationInfo }
+            .filter { it.packageName != packageName }
+            .distinctBy { it.packageName }
             .map { info ->
                 AppNotificationChoice(
                     packageName = info.packageName,
@@ -167,16 +204,22 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun CompanionRoot(
     repo: CompanionStateRepository,
+    app: CompanionApplication,
     notificationAccessGranted: Boolean,
+    callPermissionGranted: Boolean,
+    hasPendingShare: Boolean,
+    openDevices: Boolean,
     installedApps: List<AppNotificationChoice>,
     onStartLink: () -> Unit,
     onStopLink: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
+    onEnableCallAlerts: () -> Unit,
+    onSendSharedItem: () -> Unit,
     onSendClipboard: () -> Unit,
     onPickFiles: () -> Unit
 ) {
     val uiState by repo.state.collectAsState()
-    var currentScreen by remember { mutableStateOf(Screen.Onboarding) }
+    var currentScreen by remember { mutableStateOf(if (openDevices) Screen.Devices else Screen.Onboarding) }
 
     Scaffold { innerPadding ->
         androidx.compose.foundation.layout.Box(modifier = Modifier.padding(innerPadding)) {
@@ -196,32 +239,27 @@ private fun CompanionRoot(
                     onStartLink = onStartLink,
                     onStopLink = onStopLink,
                     onSendClipboard = onSendClipboard,
+                    onSendSharedItem = onSendSharedItem.takeIf { hasPendingShare },
                     onPickFiles = onPickFiles,
+                    onEnableCallAlerts = onEnableCallAlerts.takeUnless { callPermissionGranted },
                     onOpenNotificationFilters = { currentScreen = Screen.NotificationFilters },
-                    onPairPeer = { peer ->
-                        repo.setPendingPairing(
-                            PendingPairingPrompt(
-                                deviceId = peer.deviceId,
-                                deviceName = peer.deviceName,
-                                verificationCode = "Confirm on ${peer.deviceName}"
-                            )
-                        )
-                    },
-                    onUnpairPeer = { peer ->
-                        repo.markPaired(peer.deviceId, paired = false)
-                        CompanionNotificationListener.clearAllHandles()
-                    },
-                    onAcceptPendingPairing = { deviceId ->
-                        repo.markPaired(deviceId, paired = true)
-                    },
+                    onSelectPeer = { peer -> repo.selectPeer(peer.deviceId) },
+                    onPairPeer = { peer -> app.backend?.requestPairing(peer.deviceId) },
+                    onUnpairPeer = { peer -> app.backend?.unpair(peer.deviceId) },
+                    onAcceptPendingPairing = { id -> app.backend?.answerPairing(id, true) },
                     onDeclinePendingPairing = {
-                        repo.setPendingPairing(null)
-                    }
+                        uiState.pendingPairing?.let { app.backend?.answerPairing(it.deviceId, false) }
+                    },
+                    onAnswerTransfer = { id, accept -> app.backend?.answerTransfer(id, accept) },
+                    onCancelTransfer = { id -> app.backend?.cancelTransfer(id) }
                 )
                 Screen.NotificationFilters -> NotificationFilterScreen(
                     installedApps = installedApps,
                     allowedPackages = uiState.allowedNotificationPackages,
-                    onTogglePackage = { pkg, enabled -> repo.toggleAllowedPackage(pkg, enabled) },
+                    onTogglePackage = { pkg, enabled ->
+                        repo.toggleAllowedPackage(pkg, enabled)
+                        CompanionNotificationListener.filtersChanged()
+                    },
                     onBack = { currentScreen = Screen.Devices }
                 )
             }

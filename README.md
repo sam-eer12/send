@@ -4,13 +4,45 @@ Local-network companion between Android (10+) and Apple Silicon Macs (macOS 15+)
 
 See [`PRD.md`](PRD.md), [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md), and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for product requirements, milestone gates, and licensing notices.
 
+## Architecture mind map
+
+```mermaid
+mindmap
+  root((Android–Mac Companion))
+    Local network
+      UDP discovery
+      KDE Connect v8 identity exchange
+      Mutual TLS and pinned peer certificates
+      Separate TLS streams for file contents
+    macOS
+      Ferry Rust engine and UniFFI
+      SwiftUI menu bar and settings
+      Native notifications and inline replies
+      App Group battery snapshot and WidgetKit
+    Android
+      Kotlin protocol peer
+      Connected-device foreground service
+      Android Keystore identity
+      Share sheet and Downloads
+      Notification listener and RemoteInput
+    On-device data
+      Pairing and reconnect state
+      Battery and call alerts
+      Text clipboard
+      File transfer progress
+    Verification
+      Shared packet fixtures
+      TLS loopback and certificate pin checks
+      Rust engine and Swift widget tests
+```
+
 ## Repository Layout
 
 - `third_party/ferry/` — Pinned MIT-licensed Ferry KDE Connect v8 Rust library (`gui` feature disabled).
 - `engine/companion-core/` — Rust Cargo workspace exposing Ferry core & plugins via UniFFI (`CompanionEngine`, `EngineEventListener`) with bounded event delivery and zero-PII logging.
 - `protocol-fixtures/` — Shared KDE Connect v8 JSON packet fixtures verified by both Rust (`engine/companion-core/tests/protocol_fixtures.rs`) and Kotlin (`android/core-protocol`).
 - `mac/` — Native macOS SwiftUI menu-bar app (`CompanionApp/`), isolated WidgetKit battery extension (`CompanionWidget/`), local Swift Package (`Packages/CompanionKit/`), and Xcode project (`Companion.xcodeproj`).
-- `android/` — Kotlin + Jetpack Compose Android companion (`:app`) and pure-Kotlin KDE Connect v8 protocol module (`:core-protocol`) configured for Android Studio and Gradle 8.14.6.
+- `android/` — Jetpack Compose app (`:app`) with a foreground LAN service, Android Keystore identity, certificate pinning, and platform adapters. The pure-Kotlin `:core-protocol` module handles packet framing, identity exchange, and TLS.
 - `scripts/` — Build and verification scripts (`build-rust-macos.sh`, `check-android-rust-gate.sh`).
 
 ## Prerequisites
@@ -55,3 +87,13 @@ Or open `android/` directly in Android Studio.
 ```sh
 ./scripts/check-android-rust-gate.sh
 ```
+
+## Pair the apps
+
+1. Put the Mac and Android phone on the same local network. Open the Mac app and tap **Start Link** in the Android app.
+2. Select **Pair** on either device, compare the displayed verification codes, and accept on the other device.
+3. Select **Send Files** or use the Android share sheet. Accept incoming files on Android while the offer is visible.
+4. Enable automatic clipboard sync in the Mac app’s settings to receive phone clipboard text. On Android, use **Send Clipboard** or share text from an app.
+5. For notification mirroring, grant Android notification access and choose apps under **Notification Apps**. Grant the separate phone-state permission for generic incoming call alerts. A missed-call alert requires an allowed phone app that exposes a missed-call notification.
+
+The debug builds and loopback tests cover the software paths. The [implementation plan](IMPLEMENTATION_PLAN.md#performance-and-verification) tracks installed-device interoperability, widget signing, and footprint measurements.

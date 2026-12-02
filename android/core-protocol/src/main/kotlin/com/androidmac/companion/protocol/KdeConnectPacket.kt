@@ -35,7 +35,9 @@ data class IdentityBody(
     val protocolVersion: Int = ProtocolConstants.PROTOCOL_VERSION,
     val tcpPort: Int? = null,
     val incomingCapabilities: List<String> = emptyList(),
-    val outgoingCapabilities: List<String> = emptyList()
+    val outgoingCapabilities: List<String> = emptyList(),
+    val targetDeviceId: String? = null,
+    val targetProtocolVersion: String? = null
 )
 
 @Serializable
@@ -85,6 +87,12 @@ data class NotificationReplyBody(
 )
 
 @Serializable
+data class NotificationRequestBody(
+    val request: Boolean = false,
+    val cancel: String? = null
+)
+
+@Serializable
 data class ShareRequestBody(
     val filename: String? = null,
     val lastModified: Long? = null,
@@ -97,7 +105,7 @@ data class ShareRequestBody(
 @Serializable
 data class TelephonyBody(
     val event: String = "",
-    val isCancel: String? = null,
+    val isCancel: Boolean = false,
     val contactName: String? = null,
     val phoneNumber: String? = null
 )

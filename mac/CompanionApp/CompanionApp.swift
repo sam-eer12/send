@@ -60,6 +60,9 @@ struct CompanionApp: App {
             if let battery = device.battery {
                 Text("Battery: \(battery.charge)%\(battery.isCharging ? " (Charging)" : "")")
             }
+            if device.paired, device.lastSeenMs > 0 {
+                Text("Last seen \(Date(timeIntervalSince1970: Double(device.lastSeenMs) / 1000), style: .relative) ago")
+            }
             Divider()
 
             if device.paired && device.reachability == .connected {

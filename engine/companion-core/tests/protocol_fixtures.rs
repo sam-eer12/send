@@ -126,6 +126,7 @@ fn companion_engine_loopback_lifecycle_smoke() {
         }),
     )
     .expect("engine should start in loopback mode");
+    assert!(!engine.clipboard_sync_enabled().expect("read clipboard preference"));
 
     assert!(!engine.local_device_id().is_empty());
     assert_eq!(engine.local_device_name(), "TestMac");

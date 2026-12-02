@@ -248,6 +248,9 @@ struct ContentView: View {
     private func notificationsCard(for device: DeviceInfo) -> some View {
         let deviceNotifications = controller.notifications.filter { $0.deviceId == device.deviceId }
         GroupBox("Phone Notifications") {
+            if controller.submittedReplyDeviceId == device.deviceId {
+                Text("Reply submitted").font(.caption).foregroundStyle(.secondary)
+            }
             if deviceNotifications.isEmpty {
                 Text("No active notifications from this phone.")
                     .font(.callout)

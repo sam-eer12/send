@@ -20,12 +20,19 @@ public final class EngineController: ObservableObject {
     private static let logger = Logger(subsystem: "com.androidmac.companion", category: "engine")
 
     @Published public private(set) var devices: [DeviceInfo] = []
-    @Published public var selectedDeviceId: String?
+    @Published public var selectedDeviceId: String? {
+        didSet {
+            if oldValue != selectedDeviceId, let primary = primaryDevice, primary.paired {
+                syncBatteryWidget(for: primary)
+            }
+        }
+    }
     @Published public private(set) var activePairings: [PairingInfo] = []
     @Published public private(set) var transfers: [TransferInfo] = []
     @Published public private(set) var notifications: [NotificationInfo] = []
-    @Published public private(set) var clipboardSyncEnabled: Bool = true
+    @Published public private(set) var clipboardSyncEnabled: Bool = false
     @Published public private(set) var lastError: String?
+    @Published public private(set) var submittedReplyDeviceId: String?
     @Published public private(set) var isRunning: Bool = false
     @Published public private(set) var localDeviceName: String = Host.current().localizedName ?? "Mac"
     @Published public private(set) var localDeviceId: String = ""
@@ -37,6 +44,8 @@ public final class EngineController: ObservableObject {
 
     private var engine: CompanionEngine?
     private var notificationBridge: NotificationBridge?
+    private var eventTask: Task<Void, Never>?
+    private var eventContinuation: AsyncStream<EngineEvent>.Continuation?
 
     public init(
         dataDirectoryURL: URL? = nil,
@@ -89,33 +98,48 @@ public final class EngineController: ObservableObject {
                 discoveryLoopback: discoveryLoopback,
                 discoveryPort: discoveryPort
             )
-            let bridge = ListenerBridge { [weak self] event in
-                Task { @MainActor [weak self] in
-                    self?.handle(event: event)
+            let (events, continuation) = AsyncStream.makeStream(
+                of: EngineEvent.self,
+                bufferingPolicy: .bufferingNewest(128)
+            )
+            let bridge = ListenerBridge { event in
+                if case .dropped = continuation.yield(event) {
+                    continuation.yield(.eventsLagged(dropped: 1))
                 }
             }
             let started = try CompanionEngine.start(config: config, listener: bridge)
             self.engine = started
+            eventContinuation = continuation
+            eventTask = Task { @MainActor [weak self] in
+                for await event in events {
+                    self?.handle(event: event)
+                }
+            }
             self.isRunning = true
             self.localDeviceId = started.localDeviceId()
             self.localDeviceName = started.localDeviceName()
+            self.clipboardSyncEnabled = (try? started.clipboardSyncEnabled()) ?? false
             self.lastError = nil
             notificationBridge?.requestAuthorizationIfNeeded()
             refreshSnapshots()
             Self.logger.info("Companion engine started")
         } catch {
             self.lastError = error.localizedDescription
-            Self.logger.error("Failed to start companion engine: \(error.localizedDescription, privacy: .public)")
+            Self.logger.error("Failed to start companion engine: \(error.localizedDescription, privacy: .private)")
         }
     }
 
     public func stop() {
         guard let engine else { return }
+        eventContinuation?.finish()
+        eventContinuation = nil
+        eventTask?.cancel()
+        eventTask = nil
         do {
             try engine.shutdown()
             Self.logger.info("Companion engine stopped")
         } catch {
-            Self.logger.error("Error stopping companion engine: \(error.localizedDescription, privacy: .public)")
+            Self.logger.error("Error stopping companion engine: \(error.localizedDescription, privacy: .private)")
         }
         self.engine = nil
         self.isRunning = false
@@ -170,11 +194,12 @@ public final class EngineController: ObservableObject {
         perform { engine in
             try engine.forgetDevice(deviceId: deviceId)
             devices.removeAll { $0.deviceId == deviceId }
-            notifications.removeAll { $0.deviceId == deviceId }
+            removeNotifications(for: deviceId)
             activePairings.removeAll { $0.deviceId == deviceId }
             if selectedDeviceId == deviceId {
                 selectedDeviceId = devices.first?.deviceId
             }
+            clearWidgetIfUnpaired(deviceId)
         }
     }
 
@@ -223,8 +248,10 @@ public final class EngineController: ObservableObject {
     }
 
     public func replyNotification(deviceId: String, notificationId: String, message: String) {
+        submittedReplyDeviceId = nil
         perform { engine in
             try engine.replyNotification(deviceId: deviceId, notificationId: notificationId, message: message)
+            submittedReplyDeviceId = deviceId
         }
     }
 
@@ -264,16 +291,31 @@ public final class EngineController: ObservableObject {
              .deviceConnected(let device),
              .deviceUpdated(let device),
              .deviceDisconnected(let device):
+            let previous = devices.first { $0.deviceId == device.deviceId }
             upsertDevice(device)
+            if !device.paired {
+                clearWidgetIfUnpaired(device.deviceId)
+            }
+            if !device.paired || device.reachability != .connected || !device.notificationsEnabled {
+                removeNotifications(for: device.deviceId)
+            }
+            if device.paired, device.currentCall?.state == .ringing, previous?.currentCall?.state != .ringing {
+                notificationBridge?.postCallAlert(
+                    deviceId: device.deviceId,
+                    title: "Incoming call",
+                    subtitle: device.currentCall?.caller
+                )
+            }
             if device.deviceId == primaryDevice?.deviceId {
                 syncBatteryWidget(for: device)
             }
         case .deviceForgotten(let device):
             devices.removeAll { $0.deviceId == device.deviceId }
-            notifications.removeAll { $0.deviceId == device.deviceId }
+            removeNotifications(for: device.deviceId)
             if selectedDeviceId == device.deviceId {
                 selectedDeviceId = devices.first?.deviceId
             }
+            clearWidgetIfUnpaired(device.deviceId)
         case .pairingRequested(let pairing),
              .pairingUpdated(let pairing):
             upsertPairing(pairing)
@@ -309,6 +351,16 @@ public final class EngineController: ObservableObject {
         case .eventsLagged(let dropped):
             Self.logger.warning("Engine event stream lagged; dropped=\(dropped, privacy: .public)")
             refreshSnapshots()
+        }
+    }
+
+    private func removeNotifications(for deviceId: String) {
+        for notification in notifications where notification.deviceId == deviceId {
+            notificationBridge?.removeMirroredNotification(id: notification.id, deviceId: deviceId)
+        }
+        notifications.removeAll { $0.deviceId == deviceId }
+        if submittedReplyDeviceId == deviceId {
+            submittedReplyDeviceId = nil
         }
     }
 
@@ -354,20 +406,34 @@ public final class EngineController: ObservableObject {
     private func syncBatteryWidget(for device: DeviceInfo) {
         guard device.paired else { return }
         let lastSeen = Date(timeIntervalSince1970: TimeInterval(device.lastSeenMs) / 1000.0)
-        let sampledAt: Date? = device.battery != nil ? Date() : appGroupStore.load()?.sampledAt
+        let cached = appGroupStore.load().flatMap { $0.deviceId == device.deviceId ? $0 : nil }
+        let liveCharge = device.battery.map { Int($0.charge) }
+        let charging = device.battery?.isCharging ?? cached?.isCharging ?? false
+        let fresh = liveCharge != nil && (
+            cached?.charge != liveCharge || cached?.isCharging != charging || cached?.isConnected != true
+        )
         let snapshot = BatterySnapshot(
             deviceId: device.deviceId,
             phoneName: device.deviceName,
-            charge: device.battery.map { Int($0.charge) } ?? appGroupStore.load()?.charge,
-            isCharging: device.battery?.isCharging ?? false,
+            charge: liveCharge ?? cached?.charge,
+            isCharging: charging,
             isConnected: device.reachability == .connected,
-            sampledAt: sampledAt,
+            sampledAt: fresh ? Date() : cached?.sampledAt,
             lastSeenAt: lastSeen
         )
         do {
             _ = try appGroupStore.save(snapshot)
         } catch {
-            Self.logger.error("Failed to save battery snapshot: \(error.localizedDescription, privacy: .public)")
+            Self.logger.error("Failed to save battery snapshot: \(error.localizedDescription, privacy: .private)")
+        }
+    }
+
+    private func clearWidgetIfUnpaired(_ deviceId: String) {
+        guard appGroupStore.load()?.deviceId == deviceId else { return }
+        if let paired = devices.first(where: \.paired) {
+            syncBatteryWidget(for: paired)
+        } else {
+            try? appGroupStore.clear()
         }
     }
 }

@@ -1,6 +1,7 @@
 use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use ferry::{
@@ -8,11 +9,12 @@ use ferry::{
     daemon::{ControlMode, RunRequest, RunningService},
     plugins::{
         self,
-        clipboard::{ClipboardPlugin, ClipboardSnapshot, ClipboardSyncError},
+        clipboard::{self, ClipboardPlugin, ClipboardSnapshot, ClipboardSyncError},
         notifications::{NotificationError, NotificationPosted, NotificationRemoved, NotificationsPlugin},
         share::{self, SendPathError},
         telephony::{self, CallMissed, TelephonyError},
     },
+    store::Store,
 };
 use tokio::{runtime::Runtime, sync::broadcast::error::RecvError, task::JoinHandle};
 use uuid::Uuid;
@@ -54,6 +56,15 @@ impl EngineRuntime {
 
         let data_dir = PathBuf::from(&config.data_dir);
         let download_dir = PathBuf::from(&config.download_dir);
+        runtime.block_on(async {
+            let store = Store::open(&data_dir).await?;
+            if store.cached(&clipboard::SYNC_ENABLED)?.is_none() {
+                store.set(&clipboard::SYNC_ENABLED, &false).await?;
+            }
+            Ok::<(), ferry::store::StoreError>(())
+        }).map_err(|error| EngineError::Runtime {
+            reason: format!("failed to load clipboard preferences: {error}"),
+        })?;
         let request = RunRequest {
             control: ControlMode::Stored { force: false },
             download_dir: Some(download_dir),
@@ -253,16 +264,29 @@ impl EngineRuntime {
     }
 
     pub fn send_clipboard(&self, device_id: &str, text: String) -> Result<(), EngineError> {
+        if text.is_empty() {
+            return Err(map_clipboard_error(ClipboardSyncError::Empty));
+        }
+        if text.len() > clipboard::MAX_CLIPBOARD_TEXT_BYTES {
+            return Err(map_clipboard_error(ClipboardSyncError::TextTooLarge {
+                limit: clipboard::MAX_CLIPBOARD_TEXT_BYTES,
+            }));
+        }
         self.with_active(|active, _| {
             let ctx = active.core.plugin_context();
-            active
-                .clipboard
-                .set_text(&ctx, text)
-                .map_err(map_clipboard_error)?;
-            active
-                .clipboard
-                .send_to(&ctx, device_id)
-                .map_err(map_clipboard_error)
+            let timestamp = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |time| time.as_millis() as u64);
+            let packet = clipboard::build_packet(timestamp, text)
+                .map_err(|_| map_core_error(CoreError::Internal))?;
+            ctx.send(device_id, packet).map_err(map_core_error)
+        })
+    }
+
+    pub fn clipboard_sync_enabled(&self) -> Result<bool, EngineError> {
+        self.with_active(|active, _| {
+            let ctx = active.core.plugin_context();
+            Ok(active.clipboard.snapshot(&ctx).sync_enabled)
         })
     }
 

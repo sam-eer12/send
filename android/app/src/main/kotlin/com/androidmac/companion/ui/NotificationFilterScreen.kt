@@ -47,7 +47,7 @@ fun NotificationFilterScreen(
         }
 
         Text(
-            "When empty, all non-sensitive apps can mirror. Toggle specific apps to build an allowlist.",
+            "Turn on the apps whose notifications you want to see on your Mac.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

@@ -16,7 +16,8 @@ data class StagedOutgoingFile(
 )
 
 object ShareTransferAdapter {
-    fun inspectOutgoingUri(context: Context, uri: Uri): StagedOutgoingFile? {
+    fun inspectOutgoingUri(context: Context, uri: Uri): StagedOutgoingFile {
+        require(uri.scheme == "content")
         var displayName = "shared-file"
         var sizeBytes = -1L
 
@@ -64,27 +65,33 @@ object ShareTransferAdapter {
         }
         val resolver = context.contentResolver
         val itemUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
-        val stream = resolver.openOutputStream(itemUri)
-        if (stream == null) {
-            resolver.delete(itemUri, null, null)
-            return null
+        try {
+            val stream = resolver.openOutputStream(itemUri) ?: throw java.io.IOException("Could not open download")
+            return itemUri to stream
+        } catch (failure: Exception) {
+            runCatching { resolver.delete(itemUri, null, null) }
+            throw failure
         }
-        return itemUri to stream
     }
 
     fun commitIncomingDownload(context: Context, itemUri: Uri) {
         val values = ContentValues().apply {
             put(MediaStore.Downloads.IS_PENDING, 0)
         }
-        context.contentResolver.update(itemUri, values, null, null)
+        if (context.contentResolver.update(itemUri, values, null, null) != 1) {
+            throw java.io.IOException("Could not publish download")
+        }
     }
 
     fun discardIncomingDownload(context: Context, itemUri: Uri) {
         context.contentResolver.delete(itemUri, null, null)
     }
 
-    private fun sanitizeFilename(raw: String): String {
-        val leaf = raw.substringAfterLast('/').substringAfterLast('\\').trim()
-        return leaf.ifEmpty { "received-file" }
+    fun sanitizeFilename(raw: String): String {
+        val leaf = raw.substringAfterLast('/').substringAfterLast('\\')
+            .filterNot { it.isISOControl() }
+            .trim()
+        return leaf.takeUnless { it.isEmpty() || it == "." || it == ".." }
+            ?.take(120) ?: "received-file"
     }
 }
