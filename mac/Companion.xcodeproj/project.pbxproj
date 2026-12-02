@@ -1,0 +1,442 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 60;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		100000000000000000000101 /* CompanionApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000101 /* CompanionApp.swift */; };
+		100000000000000000000102 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000102 /* ContentView.swift */; };
+		100000000000000000000103 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000103 /* SettingsView.swift */; };
+		100000000000000000000104 /* CompanionKit in Frameworks */ = {isa = PBXBuildFile; productRef = 500000000000000000000101 /* CompanionKit */; };
+		100000000000000000000105 /* CompanionShared in Frameworks */ = {isa = PBXBuildFile; productRef = 500000000000000000000102 /* CompanionShared */; };
+		100000000000000000000106 /* CompanionWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 200000000000000000000200 /* CompanionWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		100000000000000000000201 /* CompanionWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000201 /* CompanionWidgetBundle.swift */; };
+		100000000000000000000202 /* BatteryWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000202 /* BatteryWidget.swift */; };
+		100000000000000000000203 /* CompanionShared in Frameworks */ = {isa = PBXBuildFile; productRef = 500000000000000000000201 /* CompanionShared */; };
+		100000000000000000000204 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 200000000000000000000301 /* WidgetKit.framework */; };
+		100000000000000000000205 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 200000000000000000000302 /* SwiftUI.framework */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		300000000000000000000101 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 000000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 400000000000000000000200;
+			remoteInfo = CompanionWidgetExtension;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		310000000000000000000101 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				100000000000000000000106 /* CompanionWidgetExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		200000000000000000000100 /* Companion.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Companion.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		200000000000000000000101 /* CompanionApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionApp.swift; sourceTree = "<group>"; };
+		200000000000000000000102 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		200000000000000000000103 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		200000000000000000000104 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		200000000000000000000105 /* Companion.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Companion.entitlements; sourceTree = "<group>"; };
+		200000000000000000000200 /* CompanionWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = CompanionWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		200000000000000000000201 /* CompanionWidgetBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionWidgetBundle.swift; sourceTree = "<group>"; };
+		200000000000000000000202 /* BatteryWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatteryWidget.swift; sourceTree = "<group>"; };
+		200000000000000000000203 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		200000000000000000000204 /* CompanionWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = CompanionWidget.entitlements; sourceTree = "<group>"; };
+		200000000000000000000301 /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
+		200000000000000000000302 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		320000000000000000000100 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				100000000000000000000104 /* CompanionKit in Frameworks */,
+				100000000000000000000105 /* CompanionShared in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		320000000000000000000200 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				100000000000000000000203 /* CompanionShared in Frameworks */,
+				100000000000000000000204 /* WidgetKit.framework in Frameworks */,
+				100000000000000000000205 /* SwiftUI.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		210000000000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				210000000000000000000100 /* CompanionApp */,
+				210000000000000000000200 /* CompanionWidget */,
+				210000000000000000000300 /* Frameworks */,
+				210000000000000000000400 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		210000000000000000000100 /* CompanionApp */ = {
+			isa = PBXGroup;
+			children = (
+				200000000000000000000101 /* CompanionApp.swift */,
+				200000000000000000000102 /* ContentView.swift */,
+				200000000000000000000103 /* SettingsView.swift */,
+				200000000000000000000104 /* Info.plist */,
+				200000000000000000000105 /* Companion.entitlements */,
+			);
+			path = CompanionApp;
+			sourceTree = "<group>";
+		};
+		210000000000000000000200 /* CompanionWidget */ = {
+			isa = PBXGroup;
+			children = (
+				200000000000000000000201 /* CompanionWidgetBundle.swift */,
+				200000000000000000000202 /* BatteryWidget.swift */,
+				200000000000000000000203 /* Info.plist */,
+				200000000000000000000204 /* CompanionWidget.entitlements */,
+			);
+			path = CompanionWidget;
+			sourceTree = "<group>";
+		};
+		210000000000000000000300 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				200000000000000000000301 /* WidgetKit.framework */,
+				200000000000000000000302 /* SwiftUI.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		210000000000000000000400 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				200000000000000000000100 /* Companion.app */,
+				200000000000000000000200 /* CompanionWidgetExtension.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		400000000000000000000100 /* Companion */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 600000000000000000000100 /* Build configuration list for PBXNativeTarget "Companion" */;
+			buildPhases = (
+				330000000000000000000100 /* Sources */,
+				320000000000000000000100 /* Frameworks */,
+				340000000000000000000100 /* Resources */,
+				310000000000000000000101 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				350000000000000000000101 /* PBXTargetDependency */,
+			);
+			name = Companion;
+			packageProductDependencies = (
+				500000000000000000000101 /* CompanionKit */,
+				500000000000000000000102 /* CompanionShared */,
+			);
+			productName = Companion;
+			productReference = 200000000000000000000100 /* Companion.app */;
+			productType = "com.apple.product-type.application";
+		};
+		400000000000000000000200 /* CompanionWidgetExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 600000000000000000000200 /* Build configuration list for PBXNativeTarget "CompanionWidgetExtension" */;
+			buildPhases = (
+				330000000000000000000200 /* Sources */,
+				320000000000000000000200 /* Frameworks */,
+				340000000000000000000200 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = CompanionWidgetExtension;
+			packageProductDependencies = (
+				500000000000000000000201 /* CompanionShared */,
+			);
+			productName = CompanionWidgetExtension;
+			productReference = 200000000000000000000200 /* CompanionWidgetExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		000000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					400000000000000000000100 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+					400000000000000000000200 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+				};
+			};
+			buildConfigurationList = 600000000000000000000001 /* Build configuration list for PBXProject "Companion" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 210000000000000000000001;
+			packageReferences = (
+				510000000000000000000001 /* XCLocalSwiftPackageReference "Packages/CompanionKit" */,
+			);
+			productRefGroup = 210000000000000000000400 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				400000000000000000000100 /* Companion */,
+				400000000000000000000200 /* CompanionWidgetExtension */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		340000000000000000000100 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		340000000000000000000200 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		330000000000000000000100 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				100000000000000000000101 /* CompanionApp.swift in Sources */,
+				100000000000000000000102 /* ContentView.swift in Sources */,
+				100000000000000000000103 /* SettingsView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		330000000000000000000200 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				100000000000000000000201 /* CompanionWidgetBundle.swift in Sources */,
+				100000000000000000000202 /* BatteryWidget.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		350000000000000000000101 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 400000000000000000000200 /* CompanionWidgetExtension */;
+			targetProxy = 300000000000000000000101 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		610000000000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		610000000000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = "";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		610000000000000000000101 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = CompanionApp/Companion.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				INFOPLIST_FILE = CompanionApp/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.androidmac.companion;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Debug;
+		};
+		610000000000000000000102 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = CompanionApp/Companion.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				INFOPLIST_FILE = CompanionApp/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.androidmac.companion;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Release;
+		};
+		610000000000000000000201 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = CompanionWidget/CompanionWidget.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				INFOPLIST_FILE = CompanionWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.androidmac.companion.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		610000000000000000000202 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = CompanionWidget/CompanionWidget.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				INFOPLIST_FILE = CompanionWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.androidmac.companion.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		600000000000000000000001 /* Build configuration list for PBXProject "Companion" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				610000000000000000000001 /* Debug */,
+				610000000000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		600000000000000000000100 /* Build configuration list for PBXNativeTarget "Companion" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				610000000000000000000101 /* Debug */,
+				610000000000000000000102 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		600000000000000000000200 /* Build configuration list for PBXNativeTarget "CompanionWidgetExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				610000000000000000000201 /* Debug */,
+				610000000000000000000202 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		510000000000000000000001 /* XCLocalSwiftPackageReference "Packages/CompanionKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/CompanionKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		500000000000000000000101 /* CompanionKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 510000000000000000000001 /* XCLocalSwiftPackageReference "Packages/CompanionKit" */;
+			productName = CompanionKit;
+		};
+		500000000000000000000102 /* CompanionShared */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 510000000000000000000001 /* XCLocalSwiftPackageReference "Packages/CompanionKit" */;
+			productName = CompanionShared;
+		};
+		500000000000000000000201 /* CompanionShared */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 510000000000000000000001 /* XCLocalSwiftPackageReference "Packages/CompanionKit" */;
+			productName = CompanionShared;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 000000000000000000000001 /* Project object */;
+}
