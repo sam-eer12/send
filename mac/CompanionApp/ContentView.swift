@@ -7,6 +7,8 @@ struct ContentView: View {
     @ObservedObject var controller: EngineController
     @State private var replyDrafts: [String: String] = [:]
     @State private var isDropTargeted = false
+    @State private var showingConnectByIP = false
+    @State private var addressInput = ""
 
     var body: some View {
         NavigationSplitView {
@@ -36,7 +38,41 @@ struct ContentView: View {
             .toolbar {
                 ToolbarItem {
                     Button {
-                        controller.refreshSnapshots()
+                        showingConnectByIP = true
+                    } label: {
+                        Label("Connect by IP…", systemImage: "network")
+                    }
+                    .popover(isPresented: $showingConnectByIP) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Connect by IP or Hostname")
+                                .font(.headline)
+                            TextField("192.168.1.42 or phone.local", text: $addressInput)
+                                .textFieldStyle(.roundedBorder)
+                                .frame(width: 240)
+                                .onSubmit {
+                                    submitAddress()
+                                }
+                            HStack {
+                                Spacer()
+                                Button("Cancel") {
+                                    showingConnectByIP = false
+                                }
+                                Button("Connect") {
+                                    submitAddress()
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(
+                                    controller.isConnectingByAddress ||
+                                        addressInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                )
+                            }
+                        }
+                        .padding(14)
+                    }
+                }
+                ToolbarItem {
+                    Button {
+                        controller.refreshDiscovery()
                     } label: {
                         Label("Refresh", systemImage: "arrow.clockwise")
                     }
@@ -53,6 +89,14 @@ struct ContentView: View {
                 )
             }
         }
+    }
+
+    private func submitAddress() {
+        let trimmed = addressInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !controller.isConnectingByAddress else { return }
+        controller.connectByAddress(trimmed)
+        showingConnectByIP = false
+        addressInput = ""
     }
 
     private var selectedDevice: DeviceInfo? {

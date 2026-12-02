@@ -14,7 +14,7 @@ public final class NotificationBridge: NSObject, UNUserNotificationCenterDelegat
         replyHandler: @escaping @Sendable (_ deviceId: String, _ notificationId: String, _ message: String) -> Void
     ) {
         self.replyHandler = replyHandler
-        self.isBundledApp = Bundle.main.bundleIdentifier != nil
+        self.isBundledApp = Bundle.main.bundleURL.pathExtension == "app" && Bundle.main.bundleIdentifier != nil
         super.init()
 
         if isBundledApp {
@@ -92,6 +92,23 @@ public final class NotificationBridge: NSObject, UNUserNotificationCenterDelegat
         UNUserNotificationCenter.current().add(request) { error in
             if let error {
                 Self.logger.error("Failed to schedule call notification: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
+    public func postTransferCompleted(transferId: String, deviceName: String, playSound: Bool) {
+        guard isBundledApp else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "File Received"
+        content.body = "Saved a file from \(deviceName)."
+        if playSound {
+            content.sound = .default
+        }
+        let identifier = "companion.transfer.\(transferId)"
+        let request = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request) { error in
+            if let error {
+                Self.logger.error("Failed to schedule transfer notification: \(error.localizedDescription, privacy: .public)")
             }
         }
     }

@@ -1,6 +1,8 @@
 @_exported import CompanionCoreBindings
+import AppKit
 import CompanionShared
 import Foundation
+import Network
 import os
 
 private final class ListenerBridge: EngineEventListener, @unchecked Sendable {
@@ -37,29 +39,60 @@ public final class EngineController: ObservableObject {
     @Published public private(set) var localDeviceName: String = Host.current().localizedName ?? "Mac"
     @Published public private(set) var localDeviceId: String = ""
     @Published public private(set) var missedCallAlert: (deviceId: String, caller: String?)?
+    @Published public private(set) var isConnectingByAddress: Bool = false
+    @Published public private(set) var downloadDirectoryPath: String
+    @Published public private(set) var activeReceivePopups: [TransferInfo] = []
 
     public let dataDirectoryURL: URL
-    public let downloadDirectoryURL: URL
     public let appGroupStore: AppGroupStore
+    public let permissions: PermissionManager
+    public let preferences: MacPreferences
 
+    public var downloadDirectoryURL: URL {
+        URL(fileURLWithPath: downloadDirectoryPath, isDirectory: true)
+    }
+
+    public var defaultDownloadsDirectoryURL: URL {
+        FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+            ?? dataDirectoryURL.appendingPathComponent("downloads", isDirectory: true)
+    }
+
+    public var isUsingDefaultDownloadsFolder: Bool {
+        URL(fileURLWithPath: downloadDirectoryPath, isDirectory: true).standardizedFileURL.path ==
+            defaultDownloadsDirectoryURL.standardizedFileURL.path
+    }
+
+    private let explicitDownloadDirectoryURL: URL?
     private var engine: CompanionEngine?
     private var notificationBridge: NotificationBridge?
     private var eventTask: Task<Void, Never>?
     private var eventContinuation: AsyncStream<EngineEvent>.Continuation?
+    private var pathMonitor: NWPathMonitor?
+    private let pathMonitorQueue = DispatchQueue(label: "com.androidmac.companion.nwpath")
+    private var lastPathSignature: String?
+    private var wakeObserver: NSObjectProtocol?
+    private var discoveryBurstTask: Task<Void, Never>?
+    private var connectByAddressTask: Task<Void, Never>?
 
     public init(
         dataDirectoryURL: URL? = nil,
         downloadDirectoryURL: URL? = nil,
-        appGroupStore: AppGroupStore = AppGroupStore()
+        appGroupStore: AppGroupStore = AppGroupStore(),
+        permissions: PermissionManager? = nil,
+        preferences: MacPreferences? = nil
     ) {
         let fm = FileManager.default
         let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? fm.temporaryDirectory
         self.dataDirectoryURL = dataDirectoryURL
             ?? appSupport.appendingPathComponent("AndroidMacCompanion", isDirectory: true)
-        self.downloadDirectoryURL = downloadDirectoryURL
+        self.explicitDownloadDirectoryURL = downloadDirectoryURL
+        let initialDownloads = downloadDirectoryURL
             ?? (fm.urls(for: .downloadsDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory)
+        self.downloadDirectoryPath = initialDownloads.path
         self.appGroupStore = appGroupStore
+        self.permissions = permissions ?? PermissionManager()
+        self.preferences = preferences ?? MacPreferences()
 
         self.notificationBridge = NotificationBridge { [weak self] deviceId, notificationId, message in
             Task { @MainActor [weak self] in
@@ -92,7 +125,7 @@ public final class EngineController: ObservableObject {
 
             let config = EngineConfig(
                 dataDir: dataDirectoryURL.path,
-                downloadDir: downloadDirectoryURL.path,
+                downloadDir: explicitDownloadDirectoryURL?.path,
                 deviceName: deviceName,
                 enableSystemClipboard: enableSystemClipboard,
                 discoveryLoopback: discoveryLoopback,
@@ -118,9 +151,13 @@ public final class EngineController: ObservableObject {
             self.isRunning = true
             self.localDeviceId = started.localDeviceId()
             self.localDeviceName = started.localDeviceName()
+            self.downloadDirectoryPath = (try? started.downloadDir()) ?? self.downloadDirectoryPath
             self.clipboardSyncEnabled = (try? started.clipboardSyncEnabled()) ?? false
             self.lastError = nil
             notificationBridge?.requestAuthorizationIfNeeded()
+            permissions.refreshAll(downloadFolderPath: self.downloadDirectoryPath)
+            permissions.probeLocalNetwork()
+            startNetworkAndWakeMonitors()
             refreshSnapshots()
             Self.logger.info("Companion engine started")
         } catch {
@@ -130,6 +167,12 @@ public final class EngineController: ObservableObject {
     }
 
     public func stop() {
+        stopNetworkAndWakeMonitors()
+        discoveryBurstTask?.cancel()
+        discoveryBurstTask = nil
+        connectByAddressTask?.cancel()
+        connectByAddressTask = nil
+        isConnectingByAddress = false
         guard let engine else { return }
         eventContinuation?.finish()
         eventContinuation = nil
@@ -272,6 +315,188 @@ public final class EngineController: ObservableObject {
         missedCallAlert = nil
     }
 
+    public func refreshDiscovery() {
+        perform { engine in
+            try engine.announceDiscovery()
+        }
+        refreshSnapshots()
+    }
+
+    public func connectByAddress(_ address: String) {
+        let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            lastError = "Enter an IPv4 address or hostname."
+            return
+        }
+        guard let engine else {
+            lastError = "Companion engine is not running."
+            return
+        }
+        connectByAddressTask?.cancel()
+        isConnectingByAddress = true
+        lastError = nil
+        connectByAddressTask = Task { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { try engine.connectAddress(address: trimmed) }
+            }.value
+            guard let self, !Task.isCancelled else { return }
+            self.isConnectingByAddress = false
+            switch result {
+            case .success(let device):
+                self.upsertDevice(device)
+                self.selectedDeviceId = device.deviceId
+                self.refreshSnapshots()
+            case .failure(let error):
+                self.lastError = error.localizedDescription
+            }
+        }
+    }
+
+    public func setDeviceAddresses(deviceId: String, addresses: [String]) {
+        perform { engine in
+            _ = try engine.setDeviceAddresses(deviceId: deviceId, addresses: addresses)
+            refreshSnapshots()
+        }
+    }
+
+    public func setDownloadDirectory(_ url: URL) {
+        let standardized = url.standardizedFileURL
+        guard permissions.verifyDownloadFolder(path: standardized.path) else {
+            lastError = "Cannot write to the selected download folder. Check folder permissions."
+            return
+        }
+        perform { engine in
+            let updated = try engine.setDownloadDir(path: standardized.path)
+            self.downloadDirectoryPath = updated
+            _ = permissions.verifyDownloadFolder(path: updated)
+        }
+    }
+
+    public func resetDownloadDirectoryToDefault() {
+        perform { engine in
+            let updated = try engine.setDownloadDir(path: nil)
+            self.downloadDirectoryPath = updated
+            _ = permissions.verifyDownloadFolder(path: updated)
+        }
+    }
+
+    public func setDeviceName(_ name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        perform { engine in
+            let updated = try engine.setDeviceName(name: trimmed.isEmpty ? nil : trimmed)
+            self.localDeviceName = updated
+        }
+    }
+
+    public func setShowReceivePopup(_ enabled: Bool) {
+        preferences.showReceivePopup = enabled
+        if !enabled {
+            activeReceivePopups.removeAll()
+        }
+    }
+
+    public func dismissReceivePopup(transferId: String) {
+        activeReceivePopups.removeAll { $0.transferId == transferId }
+    }
+
+    @discardableResult
+    public func copyReceivedFile(transferId: String) -> Bool {
+        guard let url = receivedFileURL(transferId: transferId) else { return false }
+        return FileActionHelper.copyFileToPasteboard(url)
+    }
+
+    public func openReceivedFile(transferId: String, withApplication appURL: URL? = nil) {
+        guard let url = receivedFileURL(transferId: transferId) else { return }
+        if let appURL {
+            FileActionHelper.openFile(url, withApplication: appURL)
+        } else {
+            _ = FileActionHelper.openFile(url)
+        }
+    }
+
+    public func availableAppsForReceivedFile(transferId: String) -> [OpenWithApplication] {
+        guard let url = receivedFileURL(transferId: transferId) else { return [] }
+        return FileActionHelper.availableApplications(for: url)
+    }
+
+    public func revealReceivedFile(transferId: String) {
+        guard let url = receivedFileURL(transferId: transferId) else { return }
+        FileActionHelper.revealInFinder(url)
+    }
+
+    public func chooseCustomAppAndOpenReceivedFile(transferId: String) {
+        guard let url = receivedFileURL(transferId: transferId) else { return }
+        FileActionHelper.chooseApplicationAndOpen(url)
+    }
+
+    private func receivedFileURL(transferId: String) -> URL? {
+        let transfer = activeReceivePopups.first(where: { $0.transferId == transferId })
+            ?? transfers.first(where: { $0.transferId == transferId })
+        guard let savedPath = transfer?.savedPath, !savedPath.isEmpty else { return nil }
+        return URL(fileURLWithPath: savedPath)
+    }
+
+    private func startNetworkAndWakeMonitors() {
+        stopNetworkAndWakeMonitors()
+        lastPathSignature = nil
+
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            let interfaces = path.availableInterfaces
+                .map { "\($0.name):\($0.type)" }
+                .sorted()
+                .joined(separator: ",")
+            let signature = "\(path.status)|\(interfaces)"
+            Task { @MainActor [weak self] in
+                guard let self, self.isRunning else { return }
+                let previous = self.lastPathSignature
+                self.lastPathSignature = signature
+                guard previous != nil, previous != signature, path.status == .satisfied else { return }
+                self.scheduleDiscoveryBurst(initialDelaySeconds: 0.4)
+            }
+        }
+        monitor.start(queue: pathMonitorQueue)
+        pathMonitor = monitor
+
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.isRunning else { return }
+                self.scheduleDiscoveryBurst(initialDelaySeconds: 0.8)
+            }
+        }
+    }
+
+    private func stopNetworkAndWakeMonitors() {
+        pathMonitor?.cancel()
+        pathMonitor = nil
+        lastPathSignature = nil
+        if let observer = wakeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+            wakeObserver = nil
+        }
+    }
+
+    private func scheduleDiscoveryBurst(initialDelaySeconds: TimeInterval) {
+        discoveryBurstTask?.cancel()
+        discoveryBurstTask = Task { @MainActor [weak self] in
+            if initialDelaySeconds > 0 {
+                try? await Task.sleep(nanoseconds: UInt64(initialDelaySeconds * 1_000_000_000))
+            }
+            guard let self, !Task.isCancelled, let engine = self.engine else { return }
+            try? engine.announceDiscovery()
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            guard !Task.isCancelled, let engine = self.engine else { return }
+            let needsRetry = self.devices.contains { $0.paired && $0.reachability != .connected }
+            if needsRetry {
+                try? engine.announceDiscovery()
+            }
+        }
+    }
+
     private func perform(_ block: (CompanionEngine) throws -> Void) {
         guard let engine else {
             lastError = "Companion engine is not running."
@@ -291,6 +516,7 @@ public final class EngineController: ObservableObject {
              .deviceConnected(let device),
              .deviceUpdated(let device),
              .deviceDisconnected(let device):
+            permissions.markLocalNetworkGranted()
             let previous = devices.first { $0.deviceId == device.deviceId }
             upsertDevice(device)
             if !device.paired {
@@ -316,14 +542,48 @@ public final class EngineController: ObservableObject {
                 selectedDeviceId = devices.first?.deviceId
             }
             clearWidgetIfUnpaired(device.deviceId)
-        case .pairingRequested(let pairing),
-             .pairingUpdated(let pairing):
+        case .pairingRequested(let pairing):
             upsertPairing(pairing)
+            if pairing.direction == .incoming {
+                preferences.playSound(.pairingRequested)
+            }
+        case .pairingUpdated(let pairing):
+            upsertPairing(pairing)
+            if pairing.status == .accepted {
+                preferences.playSound(.pairingAccepted)
+            }
         case .transferStarted(let transfer),
-             .transferProgress(let transfer),
-             .transferCompleted(let transfer),
-             .transferFailed(let transfer):
+             .transferProgress(let transfer):
             upsertTransfer(transfer)
+            if transfer.direction == .incoming && preferences.showReceivePopup {
+                upsertReceivePopup(transfer)
+            }
+        case .transferCompleted(let transfer):
+            upsertTransfer(transfer)
+            if transfer.direction == .incoming {
+                if preferences.showReceivePopup {
+                    upsertReceivePopup(transfer)
+                }
+                preferences.playSound(.transferCompleted)
+                if preferences.transferNotificationsEnabled {
+                    let senderName = devices.first(where: { $0.deviceId == transfer.deviceId })?.deviceName ?? "Android"
+                    notificationBridge?.postTransferCompleted(
+                        transferId: transfer.transferId,
+                        deviceName: senderName,
+                        playSound: !preferences.soundEffectsEnabled
+                    )
+                }
+            }
+        case .transferFailed(let transfer):
+            upsertTransfer(transfer)
+            if transfer.direction == .incoming {
+                if preferences.showReceivePopup {
+                    upsertReceivePopup(transfer)
+                }
+                if transfer.status == .failed {
+                    preferences.playSound(.transferFailed)
+                }
+            }
         case .notificationPosted(let notification):
             upsertNotification(notification)
             if notification.alert {
@@ -348,6 +608,10 @@ public final class EngineController: ObservableObject {
             )
         case .clipboardUpdated:
             break
+        case .settingsChanged(let deviceName, let downloadDir):
+            localDeviceName = deviceName
+            downloadDirectoryPath = downloadDir
+            _ = permissions.verifyDownloadFolder(path: downloadDir)
         case .eventsLagged(let dropped):
             Self.logger.warning("Engine event stream lagged; dropped=\(dropped, privacy: .public)")
             refreshSnapshots()
@@ -392,6 +656,14 @@ public final class EngineController: ObservableObject {
             transfers[idx] = transfer
         } else {
             transfers.insert(transfer, at: 0)
+        }
+    }
+
+    private func upsertReceivePopup(_ transfer: TransferInfo) {
+        if let idx = activeReceivePopups.firstIndex(where: { $0.transferId == transfer.transferId }) {
+            activeReceivePopups[idx] = transfer
+        } else {
+            activeReceivePopups.insert(transfer, at: 0)
         }
     }
 

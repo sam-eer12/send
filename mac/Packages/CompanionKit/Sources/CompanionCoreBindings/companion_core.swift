@@ -615,13 +615,19 @@ public protocol CompanionEngineProtocol: AnyObject, Sendable {
     
     func acceptPairing(pairingId: String) throws  -> PairingInfo
     
+    func announceDiscovery() throws 
+    
     func cancelPairing(pairingId: String) throws  -> PairingInfo
     
     func cancelTransfer(transferId: String) throws  -> TransferInfo
     
     func clipboardSyncEnabled() throws  -> Bool
-
+    
+    func connectAddress(address: String) throws  -> DeviceInfo
+    
     func dismissNotification(deviceId: String, notificationId: String) throws 
+    
+    func downloadDir() throws  -> String
     
     func forgetDevice(deviceId: String) throws 
     
@@ -646,6 +652,12 @@ public protocol CompanionEngineProtocol: AnyObject, Sendable {
     func sendFile(deviceId: String, filePath: String) throws  -> String
     
     func setClipboardSyncEnabled(enabled: Bool) throws 
+    
+    func setDeviceAddresses(deviceId: String, addresses: [String]) throws  -> [String]
+    
+    func setDeviceName(name: String?) throws  -> String
+    
+    func setDownloadDir(path: String?) throws  -> String
     
     func setNotificationsEnabled(deviceId: String, enabled: Bool) throws 
     
@@ -727,6 +739,14 @@ open func acceptPairing(pairingId: String)throws  -> PairingInfo  {
 })
 }
     
+open func announceDiscovery()throws   {try rustCallWithError(FfiConverterTypeEngineError_lift) {
+        uniffiCallStatus in
+    uniffi_companion_core_fn_method_companionengine_announce_discovery(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
 open func cancelPairing(pairingId: String)throws  -> PairingInfo  {
     return try  FfiConverterTypePairingInfo_lift(try rustCallWithError(FfiConverterTypeEngineError_lift) {
         uniffiCallStatus in
@@ -755,7 +775,17 @@ open func clipboardSyncEnabled()throws  -> Bool  {
     )
 })
 }
-
+    
+open func connectAddress(address: String)throws  -> DeviceInfo  {
+    return try  FfiConverterTypeDeviceInfo_lift(try rustCallWithError(FfiConverterTypeEngineError_lift) {
+        uniffiCallStatus in
+    uniffi_companion_core_fn_method_companionengine_connect_address(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(address),uniffiCallStatus
+    )
+})
+}
+    
 open func dismissNotification(deviceId: String, notificationId: String)throws   {try rustCallWithError(FfiConverterTypeEngineError_lift) {
         uniffiCallStatus in
     uniffi_companion_core_fn_method_companionengine_dismiss_notification(
@@ -764,6 +794,15 @@ open func dismissNotification(deviceId: String, notificationId: String)throws   
         FfiConverterString.lower(notificationId),uniffiCallStatus
     )
 }
+}
+    
+open func downloadDir()throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeEngineError_lift) {
+        uniffiCallStatus in
+    uniffi_companion_core_fn_method_companionengine_download_dir(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
 }
     
 open func forgetDevice(deviceId: String)throws   {try rustCallWithError(FfiConverterTypeEngineError_lift) {
@@ -878,6 +917,37 @@ open func setClipboardSyncEnabled(enabled: Bool)throws   {try rustCallWithError(
         FfiConverterBool.lower(enabled),uniffiCallStatus
     )
 }
+}
+    
+open func setDeviceAddresses(deviceId: String, addresses: [String])throws  -> [String]  {
+    return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeEngineError_lift) {
+        uniffiCallStatus in
+    uniffi_companion_core_fn_method_companionengine_set_device_addresses(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(deviceId),
+        FfiConverterSequenceString.lower(addresses),uniffiCallStatus
+    )
+})
+}
+    
+open func setDeviceName(name: String?)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeEngineError_lift) {
+        uniffiCallStatus in
+    uniffi_companion_core_fn_method_companionengine_set_device_name(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionString.lower(name),uniffiCallStatus
+    )
+})
+}
+    
+open func setDownloadDir(path: String?)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeEngineError_lift) {
+        uniffiCallStatus in
+    uniffi_companion_core_fn_method_companionengine_set_download_dir(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionString.lower(path),uniffiCallStatus
+    )
+})
 }
     
 open func setNotificationsEnabled(deviceId: String, enabled: Bool)throws   {try rustCallWithError(FfiConverterTypeEngineError_lift) {
@@ -1077,11 +1147,12 @@ public struct DeviceInfo: Equatable, Hashable {
     public var currentCall: CallAlert?
     public var incomingCapabilities: [String]
     public var outgoingCapabilities: [String]
+    public var savedAddresses: [String]
     public var notificationsEnabled: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(deviceId: String, deviceName: String, deviceType: DeviceType, protocolVersion: UInt8, reachability: Reachability, paired: Bool, pairing: Bool, lastSeenMs: UInt64, battery: BatteryReading?, currentCall: CallAlert?, incomingCapabilities: [String], outgoingCapabilities: [String], notificationsEnabled: Bool) {
+    public init(deviceId: String, deviceName: String, deviceType: DeviceType, protocolVersion: UInt8, reachability: Reachability, paired: Bool, pairing: Bool, lastSeenMs: UInt64, battery: BatteryReading?, currentCall: CallAlert?, incomingCapabilities: [String], outgoingCapabilities: [String], savedAddresses: [String], notificationsEnabled: Bool) {
         self.deviceId = deviceId
         self.deviceName = deviceName
         self.deviceType = deviceType
@@ -1094,6 +1165,7 @@ public struct DeviceInfo: Equatable, Hashable {
         self.currentCall = currentCall
         self.incomingCapabilities = incomingCapabilities
         self.outgoingCapabilities = outgoingCapabilities
+        self.savedAddresses = savedAddresses
         self.notificationsEnabled = notificationsEnabled
     }
 
@@ -1125,6 +1197,7 @@ public struct FfiConverterTypeDeviceInfo: FfiConverterRustBuffer {
                 currentCall: FfiConverterOptionTypeCallAlert.read(from: &buf), 
                 incomingCapabilities: FfiConverterSequenceString.read(from: &buf), 
                 outgoingCapabilities: FfiConverterSequenceString.read(from: &buf), 
+                savedAddresses: FfiConverterSequenceString.read(from: &buf), 
                 notificationsEnabled: FfiConverterBool.read(from: &buf)
         )
     }
@@ -1142,6 +1215,7 @@ public struct FfiConverterTypeDeviceInfo: FfiConverterRustBuffer {
         FfiConverterOptionTypeCallAlert.write(value.currentCall, into: &buf)
         FfiConverterSequenceString.write(value.incomingCapabilities, into: &buf)
         FfiConverterSequenceString.write(value.outgoingCapabilities, into: &buf)
+        FfiConverterSequenceString.write(value.savedAddresses, into: &buf)
         FfiConverterBool.write(value.notificationsEnabled, into: &buf)
     }
 }
@@ -1164,7 +1238,7 @@ public func FfiConverterTypeDeviceInfo_lift(_ buf: RustBuffer) throws -> DeviceI
 
 public struct EngineConfig: Equatable, Hashable {
     public var dataDir: String
-    public var downloadDir: String
+    public var downloadDir: String?
     public var deviceName: String?
     public var enableSystemClipboard: Bool
     public var discoveryLoopback: Bool
@@ -1172,7 +1246,7 @@ public struct EngineConfig: Equatable, Hashable {
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(dataDir: String, downloadDir: String, deviceName: String?, enableSystemClipboard: Bool, discoveryLoopback: Bool, discoveryPort: UInt16) {
+    public init(dataDir: String, downloadDir: String?, deviceName: String?, enableSystemClipboard: Bool, discoveryLoopback: Bool, discoveryPort: UInt16) {
         self.dataDir = dataDir
         self.downloadDir = downloadDir
         self.deviceName = deviceName
@@ -1198,7 +1272,7 @@ public struct FfiConverterTypeEngineConfig: FfiConverterRustBuffer {
         return
             try EngineConfig(
                 dataDir: FfiConverterString.read(from: &buf), 
-                downloadDir: FfiConverterString.read(from: &buf), 
+                downloadDir: FfiConverterOptionString.read(from: &buf), 
                 deviceName: FfiConverterOptionString.read(from: &buf), 
                 enableSystemClipboard: FfiConverterBool.read(from: &buf), 
                 discoveryLoopback: FfiConverterBool.read(from: &buf), 
@@ -1208,7 +1282,7 @@ public struct FfiConverterTypeEngineConfig: FfiConverterRustBuffer {
 
     public static func write(_ value: EngineConfig, into buf: inout [UInt8]) {
         FfiConverterString.write(value.dataDir, into: &buf)
-        FfiConverterString.write(value.downloadDir, into: &buf)
+        FfiConverterOptionString.write(value.downloadDir, into: &buf)
         FfiConverterOptionString.write(value.deviceName, into: &buf)
         FfiConverterBool.write(value.enableSystemClipboard, into: &buf)
         FfiConverterBool.write(value.discoveryLoopback, into: &buf)
@@ -1753,6 +1827,8 @@ public enum EngineEvent: Equatable, Hashable {
     )
     case clipboardUpdated(text: String
     )
+    case settingsChanged(deviceName: String, downloadDir: String
+    )
     case eventsLagged(dropped: UInt64
     )
 
@@ -1821,7 +1897,10 @@ public struct FfiConverterTypeEngineEvent: FfiConverterRustBuffer {
         case 15: return .clipboardUpdated(text: try FfiConverterString.read(from: &buf)
         )
         
-        case 16: return .eventsLagged(dropped: try FfiConverterUInt64.read(from: &buf)
+        case 16: return .settingsChanged(deviceName: try FfiConverterString.read(from: &buf), downloadDir: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 17: return .eventsLagged(dropped: try FfiConverterUInt64.read(from: &buf)
         )
         
         default: throw UniffiInternalError.unexpectedEnumCase
@@ -1909,8 +1988,14 @@ public struct FfiConverterTypeEngineEvent: FfiConverterRustBuffer {
             FfiConverterString.write(text, into: &buf)
             
         
-        case let .eventsLagged(dropped):
+        case let .settingsChanged(deviceName,downloadDir):
             writeInt(&buf, Int32(16))
+            FfiConverterString.write(deviceName, into: &buf)
+            FfiConverterString.write(downloadDir, into: &buf)
+            
+        
+        case let .eventsLagged(dropped):
+            writeInt(&buf, Int32(17))
             FfiConverterUInt64.write(dropped, into: &buf)
             
         }
@@ -2688,6 +2773,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_companion_core_checksum_method_companionengine_accept_pairing() != 11106) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_companion_core_checksum_method_companionengine_announce_discovery() != 63389) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_companion_core_checksum_method_companionengine_cancel_pairing() != 65367) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -2697,7 +2785,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_companion_core_checksum_method_companionengine_clipboard_sync_enabled() != 57410) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_companion_core_checksum_method_companionengine_connect_address() != 31403) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_companion_core_checksum_method_companionengine_dismiss_notification() != 63056) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_companion_core_checksum_method_companionengine_download_dir() != 14774) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_companion_core_checksum_method_companionengine_forget_device() != 60082) {
@@ -2734,6 +2828,15 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_companion_core_checksum_method_companionengine_set_clipboard_sync_enabled() != 7202) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_companion_core_checksum_method_companionengine_set_device_addresses() != 56609) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_companion_core_checksum_method_companionengine_set_device_name() != 31789) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_companion_core_checksum_method_companionengine_set_download_dir() != 58218) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_companion_core_checksum_method_companionengine_set_notifications_enabled() != 49722) {

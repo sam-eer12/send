@@ -64,6 +64,16 @@ final class BatterySnapshotTests: XCTestCase {
         XCTAssertFalse(engine.localDeviceId().isEmpty)
         XCTAssertEqual(engine.localDeviceName(), "SwiftTestMac")
         XCTAssertEqual(try engine.listDevices(), [])
+        try engine.announceDiscovery()
+        XCTAssertThrowsError(try engine.connectAddress(address: "0.0.0.0")) { error in
+            XCTAssertTrue("\(error)".contains("invalid_address"))
+        }
+        XCTAssertThrowsError(try engine.connectAddress(address: "nothing.invalid")) { error in
+            XCTAssertTrue("\(error)".contains("unresolvable_address"))
+        }
+        XCTAssertThrowsError(try engine.setDeviceAddresses(deviceId: "missing", addresses: ["10.0.0.2"])) { error in
+            XCTAssertTrue("\(error)".contains("device_not_found"))
+        }
         try engine.shutdown()
     }
 }
