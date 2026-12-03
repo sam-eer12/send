@@ -111,6 +111,12 @@ fn companion_engine_loopback_lifecycle_smoke() {
     fs::create_dir_all(&data_dir).unwrap();
     fs::create_dir_all(&download_dir).unwrap();
 
+    let discovery_port = std::net::UdpSocket::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+
     let events = Arc::new(Mutex::new(Vec::new()));
     let engine = CompanionEngine::start(
         EngineConfig {
@@ -119,7 +125,7 @@ fn companion_engine_loopback_lifecycle_smoke() {
             device_name: Some("TestMac".to_owned()),
             enable_system_clipboard: false,
             discovery_loopback: true,
-            discovery_port: 25176,
+            discovery_port,
         },
         Box::new(CollectingListener {
             events: events.clone(),

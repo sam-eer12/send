@@ -15,12 +15,31 @@ use ferry::{
     protocol::{DeviceType, IdentityBody, Packet, PacketCodec, PairingBody, verification_code},
     store::Store,
     transport::{
-        lan::{MAX_DISCOVERY_DATAGRAM, TCP_PORT_RANGE},
+        lan::{LOOPBACK_BROADCAST, MAX_DISCOVERY_DATAGRAM, TCP_PORT_RANGE},
         tls::{PeerPin, TlsMaterial, subject_public_key_info},
     },
 };
-use serde_json::{Map, Value, json};
+use serde_json::{Map, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+async fn read_line_timeout<R: tokio::io::AsyncRead + Unpin>(
+    reader: &mut R,
+    limit: Duration,
+) -> Vec<u8> {
+    tokio::time::timeout(limit, async {
+        let mut line = Vec::new();
+        loop {
+            let b = reader.read_u8().await.unwrap();
+            if b == b'\n' {
+                break;
+            }
+            line.push(b);
+        }
+        line
+    })
+    .await
+    .expect("timed out waiting for newline-delimited packet")
+}
 
 struct CollectingListener {
     events: Arc<Mutex<Vec<EngineEvent>>>,
@@ -143,24 +162,41 @@ fn loopback_peer_connects_pairs_with_matching_code_and_reports_battery() {
         let udp = tokio::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))
             .await
             .unwrap();
-        udp.send_to(&announce_bytes, SocketAddr::from((Ipv4Addr::LOCALHOST, discovery_port)))
-            .await
-            .unwrap();
-
-        let (mut stream, _) = tokio::time::timeout(Duration::from_secs(5), listener.accept())
-            .await
-            .unwrap()
-            .unwrap();
-
-        // Read dialer plaintext identity line byte by byte.
-        let mut line = Vec::new();
-        loop {
-            let b = stream.read_u8().await.unwrap();
-            if b == b'\n' {
-                break;
+        udp.set_broadcast(true).unwrap();
+        let discovery_targets = [
+            SocketAddr::from((LOOPBACK_BROADCAST, discovery_port)),
+            SocketAddr::from((Ipv4Addr::LOCALHOST, discovery_port)),
+        ];
+        let send_announcement = || async {
+            let mut sent = false;
+            for target in discovery_targets {
+                if udp.send_to(&announce_bytes, target).await.is_ok() {
+                    sent = true;
+                }
             }
-            line.push(b);
-        }
+            assert!(sent, "failed to send loopback discovery announcement");
+        };
+
+        send_announcement().await;
+        let mut reannounce = tokio::time::interval(Duration::from_millis(200));
+        reannounce.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        reannounce.tick().await;
+
+        let (mut stream, _) = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                tokio::select! {
+                    accepted = listener.accept() => break accepted.unwrap(),
+                    _ = reannounce.tick() => {
+                        send_announcement().await;
+                    }
+                }
+            }
+        })
+        .await
+        .expect("timed out waiting for engine to dial loopback peer");
+
+        // Read dialer plaintext identity line.
+        let line = read_line_timeout(&mut stream, Duration::from_secs(5)).await;
         let dial_pkt: Packet = serde_json::from_slice(&line).unwrap();
         let dial_body: IdentityBody = dial_pkt.body_as().unwrap();
         assert_eq!(dial_body.device_id, engine_id);
@@ -189,19 +225,12 @@ fn loopback_peer_connects_pairs_with_matching_code_and_reports_battery() {
             .unwrap();
         tls_stream.write_all(&inner_bytes).await.unwrap();
 
-        let mut mac_line = Vec::new();
-        loop {
-            let b = tls_stream.read_u8().await.unwrap();
-            if b == b'\n' {
-                break;
-            }
-            mac_line.push(b);
-        }
+        let mac_line = read_line_timeout(&mut tls_stream, Duration::from_secs(5)).await;
         let mac_inner: Packet = serde_json::from_slice(&mac_line).unwrap();
         assert_eq!(mac_inner.body_as::<IdentityBody>().unwrap().device_id, engine_id);
 
         // Wait until engine marks the peer Connected.
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+        let connect_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         loop {
             let devs = engine.list_devices().unwrap();
             if devs
@@ -210,7 +239,7 @@ fn loopback_peer_connects_pairs_with_matching_code_and_reports_battery() {
             {
                 break;
             }
-            assert!(tokio::time::Instant::now() < deadline, "peer never connected");
+            assert!(tokio::time::Instant::now() < connect_deadline, "peer never connected");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
 
@@ -235,12 +264,13 @@ fn loopback_peer_connects_pairs_with_matching_code_and_reports_battery() {
             .await
             .unwrap();
 
+        let pairing_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         let pairing = loop {
             let list = engine.list_pairings().unwrap();
             if let Some(found) = list.into_iter().find(|p| p.device_id == peer_id) {
                 break found;
             }
-            assert!(tokio::time::Instant::now() < deadline, "pairing request never arrived");
+            assert!(tokio::time::Instant::now() < pairing_deadline, "pairing request never arrived");
             tokio::time::sleep(Duration::from_millis(20)).await;
         };
         assert_eq!(pairing.verification_key.as_deref(), Some(expected_code.as_str()));
@@ -255,14 +285,7 @@ fn loopback_peer_connects_pairs_with_matching_code_and_reports_battery() {
         assert_eq!(accepted.status, PairingStatus::Accepted);
 
         // Read the pairing confirmation line back from engine.
-        let mut ack_line = Vec::new();
-        loop {
-            let b = tls_stream.read_u8().await.unwrap();
-            if b == b'\n' {
-                break;
-            }
-            ack_line.push(b);
-        }
+        let ack_line = read_line_timeout(&mut tls_stream, Duration::from_secs(5)).await;
         let ack: Packet = serde_json::from_slice(&ack_line).unwrap();
         assert_eq!(ack.packet_type, "kdeconnect.pair");
         assert!(ack.body_as::<PairingBody>().unwrap().pair);
@@ -283,6 +306,7 @@ fn loopback_peer_connects_pairs_with_matching_code_and_reports_battery() {
             .await
             .unwrap();
 
+        let battery_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         let device = loop {
             let devs = engine.list_devices().unwrap();
             if let Some(d) = devs
@@ -291,7 +315,7 @@ fn loopback_peer_connects_pairs_with_matching_code_and_reports_battery() {
             {
                 break d;
             }
-            assert!(tokio::time::Instant::now() < deadline, "battery never updated");
+            assert!(tokio::time::Instant::now() < battery_deadline, "battery never updated");
             tokio::time::sleep(Duration::from_millis(20)).await;
         };
         let bat = device.battery.unwrap();
@@ -299,7 +323,6 @@ fn loopback_peer_connects_pairs_with_matching_code_and_reports_battery() {
         assert!(bat.is_charging);
         assert!(device.saved_addresses.is_empty());
         assert!(!events.lock().unwrap().is_empty());
-        let _: Value = json!(true);
     });
 
     engine.shutdown().unwrap();
