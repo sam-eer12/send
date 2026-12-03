@@ -5,6 +5,8 @@ import android.net.Uri
 import android.os.SystemClock
 import com.androidmac.companion.CompanionStateRepository
 import com.androidmac.companion.FileTransferState
+import com.androidmac.companion.ReceivedFileRecord
+import com.androidmac.companion.TransferDirection
 import com.androidmac.companion.TransferStatus
 import com.androidmac.companion.platform.ShareTransferAdapter
 import com.androidmac.companion.protocol.HANDSHAKE_TIMEOUT_MS
@@ -64,7 +66,7 @@ internal class FileTransfers(
             repo.setPendingShareSummary("A file batch is already sending.")
             return false
         }
-        repo.setPendingShareSummary(null)
+        repo.setPendingShareSummary("Sending to ${session.identity.deviceName}…")
         scope.launch(Dispatchers.IO) {
             try {
                 for (uri in uris) {
@@ -75,8 +77,15 @@ internal class FileTransfers(
                         repo.setPendingShareSummary("Could not open a selected file.")
                         continue
                     }
-                    val transfer = register(session, file.displayName, file.sizeBytes, TransferStatus.Sending)
-                        ?: break
+                    val mime = ShareTransferAdapter.inferMimeType(file.displayName)
+                    val transfer = register(
+                        session = session,
+                        name = file.displayName,
+                        size = file.sizeBytes,
+                        status = TransferStatus.Sending,
+                        direction = TransferDirection.Outgoing,
+                        mimeType = mime
+                    ) ?: break
                     runTransfer(transfer) { progress ->
                         val source = ShareTransferAdapter.openInputStream(context, file.uri)
                             ?: throw IOException("Could not open selected file")
@@ -102,8 +111,20 @@ internal class FileTransfers(
         val name = body.filename ?: return
         val port = packet.payloadTransferInfo?.port?.takeIf { it in PEER_PORTS } ?: return
         val size = packet.payloadSize?.takeIf { it >= 0 } ?: return
-        val transfer = register(session, ShareTransferAdapter.sanitizeFilename(name), size, TransferStatus.Offered)
-            ?: return
+        val safeName = ShareTransferAdapter.sanitizeFilename(name)
+        val mime = ShareTransferAdapter.inferMimeType(safeName)
+        val autoAccept = repo.state.value.autoAcceptFromPaired && session.paired
+        val transfer = register(
+            session = session,
+            name = safeName,
+            size = size,
+            status = if (autoAccept) TransferStatus.Receiving else TransferStatus.Offered,
+            direction = TransferDirection.Incoming,
+            mimeType = mime
+        ) ?: return
+        if (autoAccept) {
+            transfer.decision.complete(true)
+        }
         scope.launch(Dispatchers.IO) {
             runTransfer(transfer) { progress ->
                 val accepted = withTimeoutOrNull(OFFER_TIMEOUT_MS) { transfer.decision.await() } ?: false
@@ -111,8 +132,21 @@ internal class FileTransfers(
                     transfer.cancel()
                     return@runTransfer
                 }
-                progress(0, size, TransferStatus.Receiving)
-                download(transfer, port, size, progress)
+                progress(0, size, TransferStatus.Receiving, null)
+                val savedUri = download(transfer, port, size, mime, progress)
+                repo.addReceivedFile(
+                    ReceivedFileRecord(
+                        id = transfer.state.id,
+                        fileName = safeName,
+                        mimeType = mime,
+                        contentUri = savedUri.toString(),
+                        sizeBytes = size,
+                        senderDeviceId = session.id,
+                        senderDeviceName = session.identity.deviceName,
+                        receivedAtMs = System.currentTimeMillis()
+                    )
+                )
+                progress(size, size, TransferStatus.Receiving, savedUri.toString())
             }
         }
     }
@@ -130,13 +164,27 @@ internal class FileTransfers(
     }
 
     private fun register(
-        session: LanSession, name: String, size: Long, status: TransferStatus
+        session: LanSession,
+        name: String,
+        size: Long,
+        status: TransferStatus,
+        direction: TransferDirection,
+        mimeType: String
     ): Transfer? {
         if (!slots.tryAcquire()) {
             repo.setPendingShareSummary("Too many transfers are active.")
             return null
         }
-        val state = FileTransferState(UUID.randomUUID().toString(), name, size, status = status)
+        val state = FileTransferState(
+            id = UUID.randomUUID().toString(),
+            name = name,
+            size = size,
+            status = status,
+            peerDeviceId = session.id,
+            peerDeviceName = session.identity.deviceName,
+            direction = direction,
+            mimeType = mimeType
+        )
         val transfer = Transfer(session, state)
         active[state.id] = transfer
         repo.updateTransfer(state)
@@ -145,20 +193,28 @@ internal class FileTransfers(
 
     private suspend fun runTransfer(
         transfer: Transfer,
-        work: suspend ((Long, Long, TransferStatus) -> Unit) -> Unit
+        work: suspend ((Long, Long, TransferStatus, String?) -> Unit) -> Unit
     ) {
         var snapshot = transfer.state
         var lastUpdate = 0L
         try {
-            work { copied, size, status ->
-                snapshot = snapshot.copy(transferred = copied, size = size, status = status)
+            work { copied, size, status, savedUri ->
+                snapshot = snapshot.copy(
+                    transferred = copied,
+                    size = size,
+                    status = status,
+                    savedUri = savedUri ?: snapshot.savedUri
+                )
                 val now = SystemClock.elapsedRealtime()
-                if (copied == 0L || now - lastUpdate >= 250) {
+                if (copied == 0L || savedUri != null || now - lastUpdate >= 250) {
                     lastUpdate = now
                     repo.updateTransfer(snapshot)
                 }
             }
             snapshot = snapshot.copy(status = if (transfer.cancelled) TransferStatus.Cancelled else TransferStatus.Completed)
+            if (snapshot.status == TransferStatus.Completed && snapshot.direction == TransferDirection.Outgoing) {
+                repo.setPendingShareSummary("Sent ${snapshot.name} to ${snapshot.peerDeviceName}.")
+            }
         } catch (failure: CancellationException) {
             snapshot = snapshot.copy(status = TransferStatus.Cancelled)
             throw failure
@@ -176,7 +232,7 @@ internal class FileTransfers(
         transfer: Transfer,
         source: InputStream,
         size: Long,
-        progress: (Long, Long, TransferStatus) -> Unit
+        progress: (Long, Long, TransferStatus, String?) -> Unit
     ) {
         val session = transfer.session
         track(transfer, bindPeerPort()) { listener ->
@@ -186,10 +242,10 @@ internal class FileTransfers(
             )
             if (!session.canSend(TYPE_SHARE_REQUEST)) throw IOException("Pairing is no longer active")
             session.send(packet)
-            progress(0, size, TransferStatus.Sending)
+            progress(0, size, TransferStatus.Sending, null)
             acceptPayload(transfer, listener) { socket ->
                 copyExact(source, socket.getOutputStream(), size) { copied ->
-                    progress(copied, size, TransferStatus.Sending)
+                    progress(copied, size, TransferStatus.Sending, null)
                 }
             }
         }
@@ -226,27 +282,29 @@ internal class FileTransfers(
         transfer: Transfer,
         port: Int,
         size: Long,
-        progress: (Long, Long, TransferStatus) -> Unit
-    ) {
-        track(transfer, Socket()) { socket ->
+        mimeType: String,
+        progress: (Long, Long, TransferStatus, String?) -> Unit
+    ): Uri {
+        return track(transfer, Socket()) { socket ->
             socket.connect(InetSocketAddress(transfer.session.address, port), HANDSHAKE_TIMEOUT_MS)
             socket.soTimeout = HANDSHAKE_TIMEOUT_MS
             socket.tcpNoDelay = true
             socket.keepAlive = true
             transfer.session.securePayload(socket, client = true).use { payload ->
                 payload.soTimeout = PAYLOAD_TIMEOUT_MS
-                val (uri, output) = ShareTransferAdapter.createIncomingDownload(context, transfer.state.name)
+                val (uri, output) = ShareTransferAdapter.createIncomingDownload(context, transfer.state.name, mimeType)
                     ?: throw IOException("Could not create download")
                 var committed = false
                 try {
                     output.use {
                         copyExact(payload.getInputStream(), it, size) { copied ->
-                            progress(copied, size, TransferStatus.Receiving)
+                            progress(copied, size, TransferStatus.Receiving, null)
                         }
                     }
                     if (transfer.cancelled) throw IOException("Transfer cancelled")
                     ShareTransferAdapter.commitIncomingDownload(context, uri)
                     committed = true
+                    uri
                 } finally {
                     if (!committed) ShareTransferAdapter.discardIncomingDownload(context, uri)
                 }

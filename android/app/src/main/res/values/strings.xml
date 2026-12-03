@@ -1,4 +1,7 @@
 <resources>
     <string name="app_name">Kin</string>
     <string name="notification_listener_label">Kin Notifications</string>
+    <string name="widget_battery_description">Shows your phone and paired MacBook battery levels.</string>
+    <string name="widget_phone_battery_desc">Phone battery gauge</string>
+    <string name="widget_mac_battery_desc">MacBook battery gauge</string>
 </resources>

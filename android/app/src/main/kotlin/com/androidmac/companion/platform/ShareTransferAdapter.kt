@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import java.io.InputStream
 import java.io.OutputStream
 
@@ -51,10 +52,16 @@ object ShareTransferAdapter {
         return context.contentResolver.openInputStream(uri)
     }
 
+    fun inferMimeType(fileName: String): String {
+        val ext = fileName.substringAfterLast('.', "").lowercase()
+        if (ext.isEmpty()) return "application/octet-stream"
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+    }
+
     fun createIncomingDownload(
         context: Context,
         rawFileName: String,
-        mimeType: String = "application/octet-stream"
+        mimeType: String = inferMimeType(rawFileName)
     ): Pair<Uri, OutputStream>? {
         val safeName = sanitizeFilename(rawFileName)
         val values = ContentValues().apply {

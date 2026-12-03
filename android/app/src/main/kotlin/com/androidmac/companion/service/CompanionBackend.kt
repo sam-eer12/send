@@ -180,8 +180,8 @@ internal class CompanionBackend(
         broadcast(ProtocolConstants.TYPE_BATTERY, battery)
     }
 
-    fun sendClipboard(text: String, explicitShare: Boolean = false): Boolean {
-        val connection = destination(ProtocolConstants.TYPE_CLIPBOARD) ?: return false
+    fun sendClipboard(text: String, explicitShare: Boolean = false, targetPeerId: String? = null): Boolean {
+        val connection = destination(ProtocolConstants.TYPE_CLIPBOARD, targetPeerId) ?: return false
         if (!explicitShare && text == lastRemoteClipboard) {
             repo.setPendingShareSummary("This text already came from the Mac.")
             return true
@@ -194,13 +194,13 @@ internal class CompanionBackend(
             synchronized(connection) {
                 send(connection.session, ProtocolConstants.TYPE_CLIPBOARD, ClipboardBody(text))
             }
-            repo.setPendingShareSummary("Clipboard sent.")
+            repo.setPendingShareSummary("Clipboard sent to ${connection.session.identity.deviceName}.")
         }
         return true
     }
 
-    fun sendFiles(uris: List<Uri>): Boolean {
-        val connection = destination(ProtocolConstants.TYPE_SHARE_REQUEST) ?: return false
+    fun sendFiles(uris: List<Uri>, targetPeerId: String? = null): Boolean {
+        val connection = destination(ProtocolConstants.TYPE_SHARE_REQUEST, targetPeerId) ?: return false
         return transfers.send(connection.session, uris)
     }
 
@@ -274,8 +274,10 @@ internal class CompanionBackend(
                 receivePairing(connection, PacketCodec.decodeBody(packet))
                 return
             }
-            if (!session.paired || packet.type !in session.identity.outgoingCapabilities) return
+            if (!session.paired) return
+            if (packet.type != ProtocolConstants.TYPE_BATTERY && packet.type !in session.identity.outgoingCapabilities) return
             when (packet.type) {
+                ProtocolConstants.TYPE_BATTERY -> receivePeerBattery(session.id, PacketCodec.decodeBody<BatteryBody>(packet))
                 ProtocolConstants.TYPE_CLIPBOARD -> receiveClipboard(PacketCodec.decodeBody<ClipboardBody>(packet).content)
                 ProtocolConstants.TYPE_CLIPBOARD_CONNECT ->
                     receiveClipboard(PacketCodec.decodeBody<ClipboardConnectBody>(packet).content)
@@ -389,6 +391,11 @@ internal class CompanionBackend(
         syncNotifications(connection)
     }
 
+    private fun receivePeerBattery(deviceId: String, battery: BatteryBody) {
+        if (battery.currentCharge < 0) return
+        repo.updatePeerBattery(deviceId, battery)
+    }
+
     private fun receiveClipboard(text: String) {
         if (text.isEmpty() || text.toByteArray(Charsets.UTF_8).size > 32 * 1024) return
         lastRemoteClipboard = text
@@ -439,8 +446,8 @@ internal class CompanionBackend(
     private fun isAllowed(item: MirrorNotification): Boolean =
         item.packageName in repo.state.value.allowedNotificationPackages
 
-    private fun destination(type: String): Connection? {
-        val selected = repo.state.value.selectedPeerId
+    private fun destination(type: String, preferredPeerId: String? = null): Connection? {
+        val selected = preferredPeerId ?: repo.state.value.selectedPeerId
         val available = connections.values.filter { it.session.canSend(type) }
         val target = if (selected == null) available.singleOrNull() else available.firstOrNull { it.session.id == selected }
         if (target == null) {
