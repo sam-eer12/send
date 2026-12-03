@@ -9,11 +9,13 @@ use ferry::{
     daemon::{ControlMode, RunRequest, RunningService},
     plugins::{
         self,
+        battery::{self, BatteryBody},
         clipboard::{self, ClipboardPlugin, ClipboardSnapshot, ClipboardSyncError},
         notifications::{NotificationError, NotificationPosted, NotificationRemoved, NotificationsPlugin},
         share::{self, SendPathError},
         telephony::{self, CallMissed, TelephonyError},
     },
+    protocol::Packet,
     store::Store,
 };
 use tokio::{
@@ -428,6 +430,42 @@ impl EngineRuntime {
             telephony::mute_ringer(&ctx, device_id).map_err(map_telephony_error)
         })
     }
+
+    pub fn publish_local_battery(&self, charge: u8, is_charging: bool) -> Result<(), EngineError> {
+        let packet = build_local_battery_packet(charge, is_charging)?;
+        let (core, _) = self.active_core()?;
+        core.plugin_context().broadcast(&packet, None);
+        Ok(())
+    }
+
+    pub fn send_local_battery(
+        &self,
+        device_id: &str,
+        charge: u8,
+        is_charging: bool,
+    ) -> Result<(), EngineError> {
+        let packet = build_local_battery_packet(charge, is_charging)?;
+        let (core, _) = self.active_core()?;
+        match core.plugin_context().send(device_id, packet) {
+            Ok(()) | Err(CoreError::UnsupportedByPeer) => Ok(()),
+            Err(error) => Err(map_core_error(error)),
+        }
+    }
+}
+
+fn build_local_battery_packet(charge: u8, is_charging: bool) -> Result<Packet, EngineError> {
+    let clamped = charge.min(100);
+    let threshold_event = i64::from(clamped <= 15 && !is_charging);
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |time| time.as_millis() as u64);
+    let body = BatteryBody {
+        current_charge: i64::from(clamped),
+        is_charging,
+        threshold_event,
+    };
+    Packet::from_body(timestamp, battery::PACKET_TYPE, &body)
+        .map_err(|_| map_core_error(CoreError::Internal))
 }
 
 impl Drop for EngineRuntime {

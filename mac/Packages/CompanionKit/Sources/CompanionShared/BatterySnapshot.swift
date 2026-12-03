@@ -9,6 +9,9 @@ public struct BatterySnapshot: Codable, Equatable, Sendable {
     public let isConnected: Bool
     public let sampledAt: Date?
     public let lastSeenAt: Date
+    public let macName: String?
+    public let macCharge: Int?
+    public let macIsCharging: Bool?
 
     public init(
         schemaVersion: Int = 1,
@@ -18,7 +21,10 @@ public struct BatterySnapshot: Codable, Equatable, Sendable {
         isCharging: Bool,
         isConnected: Bool,
         sampledAt: Date?,
-        lastSeenAt: Date
+        lastSeenAt: Date,
+        macName: String? = nil,
+        macCharge: Int? = nil,
+        macIsCharging: Bool? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.deviceId = deviceId
@@ -28,6 +34,9 @@ public struct BatterySnapshot: Codable, Equatable, Sendable {
         self.isConnected = isConnected
         self.sampledAt = sampledAt
         self.lastSeenAt = lastSeenAt
+        self.macName = macName
+        self.macCharge = macCharge
+        self.macIsCharging = macIsCharging
     }
 
     public func isStale(referenceDate: Date = Date(), maxAge: TimeInterval = 900) -> Bool {

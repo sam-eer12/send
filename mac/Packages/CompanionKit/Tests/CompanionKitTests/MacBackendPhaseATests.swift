@@ -160,6 +160,20 @@ final class MacBackendPhaseATests: XCTestCase {
         XCTAssertTrue(FileActionHelper.availableApplications(for: missing).isEmpty)
     }
 
+    func testMacSystemInfoSanitizesFriendlyDeviceName() {
+        XCTAssertEqual(
+            MacSystemInfo.sanitizeKdeConnectDeviceName("Sameer's MacBook Pro"),
+            "Sameer\u{2019}s MacBook Pro"
+        )
+        XCTAssertEqual(
+            MacSystemInfo.sanitizeKdeConnectDeviceName("My:Mac!(v2).local"),
+            "MyMacv2local"
+        )
+        let longName = String(repeating: "A", count: 40)
+        XCTAssertEqual(MacSystemInfo.sanitizeKdeConnectDeviceName(longName).count, 32)
+        XCTAssertEqual(MacSystemInfo.sanitizeKdeConnectDeviceName("...!!", fallback: "Mac"), "Mac")
+    }
+
     private func freeLoopbackUdpPort() -> UInt16 {
         let fd = Darwin.socket(AF_INET, SOCK_DGRAM, 0)
         precondition(fd >= 0, "Failed to create UDP socket")

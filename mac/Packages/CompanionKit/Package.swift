@@ -35,13 +35,20 @@ let package = Package(
         ),
         .target(
             name: "CompanionShared",
-            dependencies: []
+            dependencies: [],
+            linkerSettings: [
+                .linkedFramework("IOKit")
+            ]
         ),
         .target(
             name: "CompanionKit",
             dependencies: ["CompanionShared", "CompanionCoreBindings"],
             swiftSettings: [
                 .swiftLanguageMode(.v5)
+            ],
+            linkerSettings: [
+                .linkedFramework("IOKit"),
+                .linkedFramework("SystemConfiguration")
             ]
         ),
         .testTarget(

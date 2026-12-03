@@ -42,6 +42,7 @@ public final class EngineController: ObservableObject {
     @Published public private(set) var isConnectingByAddress: Bool = false
     @Published public private(set) var downloadDirectoryPath: String
     @Published public private(set) var activeReceivePopups: [TransferInfo] = []
+    @Published public private(set) var localBattery: LocalBatteryReading? = MacLocalBattery.current()
 
     public let dataDirectoryURL: URL
     public let appGroupStore: AppGroupStore
@@ -73,6 +74,7 @@ public final class EngineController: ObservableObject {
     private var wakeObserver: NSObjectProtocol?
     private var discoveryBurstTask: Task<Void, Never>?
     private var connectByAddressTask: Task<Void, Never>?
+    private var macBatteryMonitor: MacBatteryMonitor?
 
     public init(
         dataDirectoryURL: URL? = nil,
@@ -150,10 +152,21 @@ public final class EngineController: ObservableObject {
             }
             self.isRunning = true
             self.localDeviceId = started.localDeviceId()
-            self.localDeviceName = started.localDeviceName()
+            if deviceName == nil && !preferences.hasInitializedFriendlyDeviceName {
+                let friendly = MacSystemInfo.friendlyComputerName()
+                if let updated = try? started.setDeviceName(name: friendly) {
+                    self.localDeviceName = updated
+                } else {
+                    self.localDeviceName = started.localDeviceName()
+                }
+                preferences.hasInitializedFriendlyDeviceName = true
+            } else {
+                self.localDeviceName = started.localDeviceName()
+            }
             self.downloadDirectoryPath = (try? started.downloadDir()) ?? self.downloadDirectoryPath
             self.clipboardSyncEnabled = (try? started.clipboardSyncEnabled()) ?? false
             self.lastError = nil
+            startMacBatteryMonitor()
             notificationBridge?.requestAuthorizationIfNeeded()
             permissions.refreshAll(downloadFolderPath: self.downloadDirectoryPath)
             permissions.probeLocalNetwork()
@@ -167,6 +180,7 @@ public final class EngineController: ObservableObject {
     }
 
     public func stop() {
+        stopMacBatteryMonitor()
         stopNetworkAndWakeMonitors()
         discoveryBurstTask?.cancel()
         discoveryBurstTask = nil
@@ -381,11 +395,18 @@ public final class EngineController: ObservableObject {
     }
 
     public func setDeviceName(_ name: String) {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sanitized = MacSystemInfo.sanitizeKdeConnectDeviceName(name, fallback: "")
         perform { engine in
-            let updated = try engine.setDeviceName(name: trimmed.isEmpty ? nil : trimmed)
+            let updated = try engine.setDeviceName(name: sanitized.isEmpty ? nil : sanitized)
             self.localDeviceName = updated
+            if let primary = primaryDevice, primary.paired {
+                syncBatteryWidget(for: primary)
+            }
         }
+    }
+
+    public func resetDeviceNameToMacDefault() {
+        setDeviceName(MacSystemInfo.friendlyComputerName())
     }
 
     public func setShowReceivePopup(_ enabled: Bool) {
@@ -488,6 +509,9 @@ public final class EngineController: ObservableObject {
             }
             guard let self, !Task.isCancelled, let engine = self.engine else { return }
             try? engine.announceDiscovery()
+            if let reading = self.localBattery {
+                try? engine.publishLocalBattery(charge: UInt8(reading.charge), isCharging: reading.isCharging)
+            }
             try? await Task.sleep(nanoseconds: 2_500_000_000)
             guard !Task.isCancelled, let engine = self.engine else { return }
             let needsRetry = self.devices.contains { $0.paired && $0.reachability != .connected }
@@ -535,6 +559,15 @@ public final class EngineController: ObservableObject {
             if device.deviceId == primaryDevice?.deviceId {
                 syncBatteryWidget(for: device)
             }
+            if device.paired && device.reachability == .connected,
+               previous?.reachability != .connected || previous?.paired != true,
+               let reading = localBattery {
+                try? engine?.sendLocalBattery(
+                    deviceId: device.deviceId,
+                    charge: UInt8(reading.charge),
+                    isCharging: reading.isCharging
+                )
+            }
         case .deviceForgotten(let device):
             devices.removeAll { $0.deviceId == device.deviceId }
             removeNotifications(for: device.deviceId)
@@ -551,6 +584,13 @@ public final class EngineController: ObservableObject {
             upsertPairing(pairing)
             if pairing.status == .accepted {
                 preferences.playSound(.pairingAccepted)
+                if let reading = localBattery {
+                    try? engine?.sendLocalBattery(
+                        deviceId: pairing.deviceId,
+                        charge: UInt8(reading.charge),
+                        isCharging: reading.isCharging
+                    )
+                }
             }
         case .transferStarted(let transfer),
              .transferProgress(let transfer):
@@ -691,13 +731,40 @@ public final class EngineController: ObservableObject {
             isCharging: charging,
             isConnected: device.reachability == .connected,
             sampledAt: fresh ? Date() : cached?.sampledAt,
-            lastSeenAt: lastSeen
+            lastSeenAt: lastSeen,
+            macName: localDeviceName,
+            macCharge: localBattery?.charge,
+            macIsCharging: localBattery?.isCharging
         )
         do {
             _ = try appGroupStore.save(snapshot)
         } catch {
             Self.logger.error("Failed to save battery snapshot: \(error.localizedDescription, privacy: .private)")
         }
+    }
+
+    private func startMacBatteryMonitor() {
+        stopMacBatteryMonitor()
+        let monitor = MacBatteryMonitor { [weak self] reading in
+            guard let self else { return }
+            self.localBattery = reading
+            if let reading {
+                try? self.engine?.publishLocalBattery(
+                    charge: UInt8(reading.charge),
+                    isCharging: reading.isCharging
+                )
+            }
+            if let primary = self.primaryDevice, primary.paired {
+                self.syncBatteryWidget(for: primary)
+            }
+        }
+        macBatteryMonitor = monitor
+        monitor.start()
+    }
+
+    private func stopMacBatteryMonitor() {
+        macBatteryMonitor?.stop()
+        macBatteryMonitor = nil
     }
 
     private func clearWidgetIfUnpaired(_ deviceId: String) {

@@ -38,6 +38,24 @@ final class BatterySnapshotTests: XCTestCase {
 
         let loaded = store.load()
         XCTAssertEqual(loaded, fresh)
+
+        let dual = BatterySnapshot(
+            deviceId: "abc",
+            phoneName: "Pixel Phone",
+            charge: 50,
+            isCharging: false,
+            isConnected: true,
+            sampledAt: now,
+            lastSeenAt: now,
+            macName: "Sameer\u{2019}s MacBook Air",
+            macCharge: 79,
+            macIsCharging: true
+        )
+        XCTAssertTrue(try store.save(dual, requestWidgetReload: false))
+        let loadedDual = store.load()
+        XCTAssertEqual(loadedDual?.macName, "Sameer\u{2019}s MacBook Air")
+        XCTAssertEqual(loadedDual?.macCharge, 79)
+        XCTAssertEqual(loadedDual?.macIsCharging, true)
     }
 
     func testCompanionEngineUniFFILifecycle() throws {

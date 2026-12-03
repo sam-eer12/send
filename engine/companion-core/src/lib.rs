@@ -155,6 +155,19 @@ impl CompanionEngine {
     pub fn mute_ringer(&self, device_id: String) -> Result<(), EngineError> {
         self.inner.mute_ringer(&device_id)
     }
+
+    pub fn publish_local_battery(&self, charge: u8, is_charging: bool) -> Result<(), EngineError> {
+        self.inner.publish_local_battery(charge, is_charging)
+    }
+
+    pub fn send_local_battery(
+        &self,
+        device_id: String,
+        charge: u8,
+        is_charging: bool,
+    ) -> Result<(), EngineError> {
+        self.inner.send_local_battery(&device_id, charge, is_charging)
+    }
 }
 
 #[uniffi::export]

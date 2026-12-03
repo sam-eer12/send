@@ -323,6 +323,16 @@ fn loopback_peer_connects_pairs_with_matching_code_and_reports_battery() {
         assert!(bat.is_charging);
         assert!(device.saved_addresses.is_empty());
         assert!(!events.lock().unwrap().is_empty());
+
+        // Engine can also broadcast local Mac battery back to paired peers that advertise kdeconnect.battery.
+        engine.publish_local_battery(79, false).unwrap();
+        let mac_bat_line = read_line_timeout(&mut tls_stream, Duration::from_secs(5)).await;
+        let mac_bat_pkt: Packet = serde_json::from_slice(&mac_bat_line).unwrap();
+        assert_eq!(mac_bat_pkt.packet_type, "kdeconnect.battery");
+        let mac_bat_body = mac_bat_pkt.body_as::<BatteryBody>().unwrap();
+        assert_eq!(mac_bat_body.current_charge, 79);
+        assert!(!mac_bat_body.is_charging);
+        assert_eq!(mac_bat_body.threshold_event, 0);
     });
 
     engine.shutdown().unwrap();

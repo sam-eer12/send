@@ -16,6 +16,7 @@ public final class MacPreferences: ObservableObject {
         static let soundEffectsEnabled = "companion.soundEffectsEnabled"
         static let transferNotificationsEnabled = "companion.transferNotificationsEnabled"
         static let hasCompletedOnboarding = "companion.hasCompletedOnboarding"
+        static let hasInitializedFriendlyDeviceName = "companion.hasInitializedFriendlyDeviceName"
     }
 
     private let defaults: UserDefaults
@@ -37,6 +38,10 @@ public final class MacPreferences: ObservableObject {
         didSet { defaults.set(hasCompletedOnboarding, forKey: Keys.hasCompletedOnboarding) }
     }
 
+    @Published public var hasInitializedFriendlyDeviceName: Bool {
+        didSet { defaults.set(hasInitializedFriendlyDeviceName, forKey: Keys.hasInitializedFriendlyDeviceName) }
+    }
+
     @Published public private(set) var launchAtLogin: Bool = false
 
     public init(
@@ -49,6 +54,7 @@ public final class MacPreferences: ObservableObject {
         self.soundEffectsEnabled = defaults.object(forKey: Keys.soundEffectsEnabled) as? Bool ?? true
         self.transferNotificationsEnabled = defaults.object(forKey: Keys.transferNotificationsEnabled) as? Bool ?? true
         self.hasCompletedOnboarding = defaults.object(forKey: Keys.hasCompletedOnboarding) as? Bool ?? false
+        self.hasInitializedFriendlyDeviceName = defaults.object(forKey: Keys.hasInitializedFriendlyDeviceName) as? Bool ?? false
         refreshLaunchAtLogin()
     }
 

@@ -645,11 +645,15 @@ public protocol CompanionEngineProtocol: AnyObject, Sendable {
     
     func muteRinger(deviceId: String) throws 
     
+    func publishLocalBattery(charge: UInt8, isCharging: Bool) throws 
+    
     func replyNotification(deviceId: String, notificationId: String, message: String) throws 
     
     func sendClipboard(deviceId: String, text: String) throws 
     
     func sendFile(deviceId: String, filePath: String) throws  -> String
+    
+    func sendLocalBattery(deviceId: String, charge: UInt8, isCharging: Bool) throws 
     
     func setClipboardSyncEnabled(enabled: Bool) throws 
     
@@ -878,6 +882,16 @@ open func muteRinger(deviceId: String)throws   {try rustCallWithError(FfiConvert
 }
 }
     
+open func publishLocalBattery(charge: UInt8, isCharging: Bool)throws   {try rustCallWithError(FfiConverterTypeEngineError_lift) {
+        uniffiCallStatus in
+    uniffi_companion_core_fn_method_companionengine_publish_local_battery(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt8.lower(charge),
+        FfiConverterBool.lower(isCharging),uniffiCallStatus
+    )
+}
+}
+    
 open func replyNotification(deviceId: String, notificationId: String, message: String)throws   {try rustCallWithError(FfiConverterTypeEngineError_lift) {
         uniffiCallStatus in
     uniffi_companion_core_fn_method_companionengine_reply_notification(
@@ -908,6 +922,17 @@ open func sendFile(deviceId: String, filePath: String)throws  -> String  {
         FfiConverterString.lower(filePath),uniffiCallStatus
     )
 })
+}
+    
+open func sendLocalBattery(deviceId: String, charge: UInt8, isCharging: Bool)throws   {try rustCallWithError(FfiConverterTypeEngineError_lift) {
+        uniffiCallStatus in
+    uniffi_companion_core_fn_method_companionengine_send_local_battery(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(deviceId),
+        FfiConverterUInt8.lower(charge),
+        FfiConverterBool.lower(isCharging),uniffiCallStatus
+    )
+}
 }
     
 open func setClipboardSyncEnabled(enabled: Bool)throws   {try rustCallWithError(FfiConverterTypeEngineError_lift) {
@@ -2818,6 +2843,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_companion_core_checksum_method_companionengine_mute_ringer() != 14844) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_companion_core_checksum_method_companionengine_publish_local_battery() != 43522) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_companion_core_checksum_method_companionengine_reply_notification() != 33767) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -2825,6 +2853,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_companion_core_checksum_method_companionengine_send_file() != 20617) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_companion_core_checksum_method_companionengine_send_local_battery() != 29440) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_companion_core_checksum_method_companionengine_set_clipboard_sync_enabled() != 7202) {
