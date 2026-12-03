@@ -26,14 +26,6 @@ Kin pairs a deep cobalt-to-navy glass palette with interlocking white and cyan l
 - **macOS (`Kin.app`):** Lightweight menu-bar companion (`LSUIElement`) with live battery percentage, native SwiftUI split-view device window, drag-and-drop file sending, `UNUserNotificationCenter` inline replies, WidgetKit battery widget (Personal Team builds), and self-signed `.app` / `.zip` / `.dmg` packaging.
 - **Android (`Kin`):** Material 3 Jetpack Compose UI, edge-to-edge adaptive launcher icons (zero white margins across Circle, Squircle, Rounded Square, and Teardrop masks), monochrome notification & themed-icon vectors, and a `connectedDevice` foreground service.
 
-<p align="center">
-  <img src="assets/previews/mac-icon-preview.png" width="760" alt="Kin macOS AppIcon preview in Light and Dark Finder and Dock" />
-</p>
-
-<p align="center">
-  <img src="assets/previews/android-icon-preview.png" width="760" alt="Kin Android Adaptive Icon preview across Circle, Squircle, Rounded Square, and Teardrop launcher masks" />
-</p>
-
 Regenerate all macOS `.appiconset` and Android `mipmap-*` / `drawable/` icons from [`assets/`](assets):
 ```sh
 ./scripts/generate-app-icons.swift
@@ -73,7 +65,7 @@ mindmap
 
 ## Repository Layout
 
-- `assets/` — Source Icon Composer bundle (`Untitled.icon`), vector mark (`Logo-Vector.svg`), exported 1024px icon (`Icon-iOS-Default-1024@1x.png`), and README previews (`previews/`).
+- `assets/` — Source Icon Composer bundle (`Untitled.icon`), vector mark (`Logo-Vector.svg`), and exported 1024px icon (`Icon-iOS-Default-1024@1x.png`).
 - `third_party/ferry/` — Pinned MIT-licensed Ferry KDE Connect v8 Rust library (`gui` feature disabled).
 - `engine/companion-core/` — Rust Cargo workspace exposing Ferry core & plugins via UniFFI (`CompanionEngine`, `EngineEventListener`) with bounded event delivery and zero-PII logging.
 - `protocol-fixtures/` — Shared KDE Connect v8 JSON packet fixtures verified by both Rust (`engine/companion-core/tests/protocol_fixtures.rs`) and Kotlin (`android/core-protocol`).
