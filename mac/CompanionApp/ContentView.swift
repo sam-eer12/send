@@ -5,36 +5,65 @@ import UniformTypeIdentifiers
 
 struct ContentView: View {
     @ObservedObject var controller: EngineController
+    @Binding var showingPermissionsSheet: Bool
+
     @State private var replyDrafts: [String: String] = [:]
     @State private var isDropTargeted = false
     @State private var showingConnectByIP = false
     @State private var addressInput = ""
+    @State private var searchText = ""
+
+    private var filteredDevices: [DeviceInfo] {
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return controller.devices }
+        return controller.devices.filter { $0.deviceName.localizedCaseInsensitiveContains(q) }
+    }
 
     var body: some View {
         NavigationSplitView {
-            List(selection: $controller.selectedDeviceId) {
-                if !controller.activePairings.isEmpty {
-                    Section("Pairing Requests") {
-                        ForEach(controller.activePairings, id: \.pairingId) { pairing in
-                            PairingBannerRow(pairing: pairing, controller: controller)
-                        }
-                    }
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    Image("ms_search")
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 14, height: 14)
+                        .foregroundStyle(.secondary)
+                    TextField("Search Devices", text: $searchText)
+                        .textFieldStyle(.plain)
+                        .font(.callout)
                 }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .kinGlassCapsule()
+                .padding(.horizontal, 10)
+                .padding(.top, 8)
+                .padding(.bottom, 6)
 
-                Section("Devices") {
-                    if controller.devices.isEmpty {
-                        Text("Searching local Wi-Fi for Android devices…")
-                            .foregroundStyle(.secondary)
-                            .font(.callout)
-                    } else {
-                        ForEach(controller.devices, id: \.deviceId) { device in
-                            DeviceSidebarRow(device: device)
-                                .tag(device.deviceId)
+                List(selection: $controller.selectedDeviceId) {
+                    if !controller.activePairings.isEmpty {
+                        Section("Pairing Requests") {
+                            ForEach(controller.activePairings, id: \.pairingId) { pairing in
+                                PairingBannerRow(pairing: pairing, controller: controller)
+                            }
+                        }
+                    }
+
+                    Section("Devices") {
+                        if filteredDevices.isEmpty {
+                            Text(searchText.isEmpty ? "Searching local Wi-Fi for Android devices…" : "No matching devices")
+                                .foregroundStyle(.secondary)
+                                .font(.callout)
+                        } else {
+                            ForEach(filteredDevices, id: \.deviceId) { device in
+                                DeviceSidebarRow(device: device)
+                                    .tag(device.deviceId)
+                            }
                         }
                     }
                 }
+                .listStyle(.sidebar)
             }
-            .listStyle(.sidebar)
             .toolbar {
                 ToolbarItem {
                     Button {
@@ -49,22 +78,17 @@ struct ContentView: View {
                             TextField("192.168.1.42 or phone.local", text: $addressInput)
                                 .textFieldStyle(.roundedBorder)
                                 .frame(width: 240)
-                                .onSubmit {
-                                    submitAddress()
-                                }
+                                .onSubmit { submitAddress() }
                             HStack {
                                 Spacer()
-                                Button("Cancel") {
-                                    showingConnectByIP = false
-                                }
-                                Button("Connect") {
-                                    submitAddress()
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .disabled(
-                                    controller.isConnectingByAddress ||
-                                        addressInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                )
+                                Button("Cancel") { showingConnectByIP = false }
+                                Button("Connect") { submitAddress() }
+                                    .buttonStyle(.borderedProminent)
+                                    .tint(KinPalette.cobalt)
+                                    .disabled(
+                                        controller.isConnectingByAddress ||
+                                            addressInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                    )
                             }
                         }
                         .padding(14)
@@ -85,8 +109,18 @@ struct ContentView: View {
                 ContentUnavailableView(
                     "No Device Selected",
                     systemImage: "iphone.and.arrow.forward",
-                    description: Text("Ensure your Android phone and Mac are on the same Wi-Fi network.")
+                    description: Text("Ensure your Android phone and \(controller.localDeviceName) are on the same Wi-Fi network.")
                 )
+            }
+        }
+        .sheet(isPresented: $showingPermissionsSheet) {
+            PermissionOnboardingView(controller: controller) {
+                showingPermissionsSheet = false
+            }
+        }
+        .onAppear {
+            if !controller.preferences.hasCompletedOnboarding {
+                showingPermissionsSheet = true
             }
         }
     }
@@ -109,26 +143,28 @@ struct ContentView: View {
     @ViewBuilder
     private func deviceDetail(_ device: DeviceInfo) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                if let error = controller.lastError {
-                    Label(error, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                        .font(.callout)
-                }
+            KinGlassContainer(spacing: 16) {
+                VStack(alignment: .leading, spacing: 18) {
+                    if let error = controller.lastError {
+                        Label(error, systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(KinPalette.amber)
+                            .font(.callout)
+                    }
 
-                headerCard(for: device)
+                    headerCard(for: device)
 
-                if let call = device.currentCall {
-                    callAlertCard(device: device, call: call)
-                }
+                    if let call = device.currentCall {
+                        callAlertCard(device: device, call: call)
+                    }
 
-                if device.paired && device.reachability == .connected {
-                    actionsCard(for: device)
-                    transfersCard(for: device)
-                    notificationsCard(for: device)
+                    if device.paired && device.reachability == .connected {
+                        actionsCard(for: device)
+                        transfersCard(for: device)
+                        notificationsCard(for: device)
+                    }
                 }
+                .padding(20)
             }
-            .padding(20)
         }
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
             guard device.paired && device.reachability == .connected else { return false }
@@ -144,83 +180,91 @@ struct ContentView: View {
         }
         .overlay {
             if isDropTargeted {
-                RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 3, dash: [8]))
-                    .padding(8)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(KinPalette.cobalt, style: StrokeStyle(lineWidth: 3, dash: [8]))
+                    .padding(10)
             }
         }
     }
 
     @ViewBuilder
     private func headerCard(for device: DeviceInfo) -> some View {
-        GroupBox {
-            HStack(spacing: 16) {
+        HStack(spacing: 16) {
+            ZStack {
+                Circle()
+                    .fill(device.reachability == .connected ? AnyShapeStyle(KinPalette.avatarGradient) : AnyShapeStyle(Color.secondary.opacity(0.22)))
+                    .frame(width: 52, height: 52)
                 Image(systemName: device.reachability == .connected ? "iphone" : "iphone.slash")
-                    .font(.system(size: 30))
-                    .foregroundStyle(device.reachability == .connected ? .primary : .secondary)
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundStyle(device.reachability == .connected ? .white : .secondary)
+            }
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(device.deviceName)
-                        .font(.title2.bold())
-                    HStack(spacing: 8) {
-                        Text(device.paired ? "Paired" : "Not paired")
+            VStack(alignment: .leading, spacing: 4) {
+                Text(device.deviceName)
+                    .font(.title2.bold())
+                HStack(spacing: 8) {
+                    Text(device.paired ? "Paired" : "Not paired")
+                    Text("·")
+                    Text(reachabilityLabel(device.reachability))
+                    if let battery = device.battery {
                         Text("·")
-                        Text(reachabilityLabel(device.reachability))
-                        if let battery = device.battery {
-                            Text("·")
-                            Label("\(battery.charge)%", systemImage: battery.isCharging ? "bolt.fill" : "battery.75")
-                        }
+                        Label("\(battery.charge)%", systemImage: battery.isCharging ? "bolt.fill" : "battery.75")
+                            .foregroundStyle(battery.isCharging ? KinPalette.emerald : .secondary)
                     }
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
                 }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            }
 
-                Spacer()
+            Spacer()
 
-                if !device.paired && !device.pairing {
-                    Button("Pair") {
-                        controller.startPairing(deviceId: device.deviceId)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(device.reachability != .connected)
-                } else if device.paired {
-                    Button("Unpair", role: .destructive) {
-                        controller.forgetDevice(deviceId: device.deviceId)
-                    }
+            if !device.paired && !device.pairing {
+                Button("Pair") {
+                    controller.startPairing(deviceId: device.deviceId)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(KinPalette.cobalt)
+                .disabled(device.reachability != .connected)
+            } else if device.paired {
+                Button("Unpair", role: .destructive) {
+                    controller.forgetDevice(deviceId: device.deviceId)
                 }
             }
-            .padding(6)
         }
+        .padding(16)
+        .kinGlassSurface(cornerRadius: 18)
     }
 
     @ViewBuilder
     private func callAlertCard(device: DeviceInfo, call: CallAlert) -> some View {
-        GroupBox {
-            HStack {
-                Label(
-                    call.state == .ringing
-                        ? "Incoming call: \(call.caller ?? "Unknown caller")"
-                        : "On call: \(call.caller ?? "Active call")",
-                    systemImage: "phone.fill"
-                )
-                .font(.headline)
+        HStack {
+            Label(
+                call.state == .ringing
+                    ? "Incoming call: \(call.caller ?? "Unknown caller")"
+                    : "On call: \(call.caller ?? "Active call")",
+                systemImage: "phone.fill"
+            )
+            .font(.headline)
 
-                Spacer()
+            Spacer()
 
-                if call.state == .ringing,
-                   device.incomingCapabilities.contains("kdeconnect.telephony.request_mute") {
-                    Button("Mute Ringer") {
-                        controller.muteRinger(deviceId: device.deviceId)
-                    }
+            if call.state == .ringing,
+               device.incomingCapabilities.contains("kdeconnect.telephony.request_mute") {
+                Button("Mute Ringer") {
+                    controller.muteRinger(deviceId: device.deviceId)
                 }
             }
-            .padding(6)
         }
+        .padding(16)
+        .kinGlassSurface(cornerRadius: 18, tint: KinPalette.amber)
     }
 
     @ViewBuilder
     private func actionsCard(for device: DeviceInfo) -> some View {
-        GroupBox("Quick Actions") {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Quick Actions")
+                .font(.headline)
+
             HStack(spacing: 12) {
                 Button {
                     let panel = NSOpenPanel()
@@ -230,16 +274,38 @@ struct ContentView: View {
                         controller.sendFiles(deviceId: device.deviceId, urls: panel.urls)
                     }
                 } label: {
-                    Label("Send Files…", systemImage: "doc.badge.plus")
+                    HStack(spacing: 6) {
+                        Image("ms_computer_arrow_up")
+                            .renderingMode(.template)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 15, height: 15)
+                        Text("Send Files…")
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
                 }
+                .buttonStyle(KinPressButtonStyle(cornerRadius: 10))
+                .kinGlassCapsule(interactive: true, tint: KinPalette.cobalt)
 
                 Button {
                     if let text = NSPasteboard.general.string(forType: .string), !text.isEmpty {
                         controller.sendClipboard(deviceId: device.deviceId, text: text)
                     }
                 } label: {
-                    Label("Send Clipboard", systemImage: "doc.on.clipboard")
+                    HStack(spacing: 6) {
+                        Image("ms_file_copy")
+                            .renderingMode(.template)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 15, height: 15)
+                        Text("Send Clipboard")
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
                 }
+                .buttonStyle(KinPressButtonStyle(cornerRadius: 10))
+                .kinGlassCapsule(interactive: true)
 
                 Spacer()
 
@@ -247,19 +313,23 @@ struct ContentView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            .padding(6)
         }
+        .padding(16)
+        .kinGlassSurface(cornerRadius: 18)
     }
 
     @ViewBuilder
     private func transfersCard(for device: DeviceInfo) -> some View {
         let deviceTransfers = controller.transfers.filter { $0.deviceId == device.deviceId }
         if !deviceTransfers.isEmpty {
-            GroupBox("Transfers") {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Transfers")
+                    .font(.headline)
+
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(deviceTransfers, id: \.transferId) { transfer in
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 8) {
                                 Text(transfer.fileName)
                                     .font(.subheadline.bold())
                                     .lineLimit(1)
@@ -267,9 +337,23 @@ struct ContentView: View {
                                 Text(transferStatusLabel(transfer))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
+
                                 if transfer.status == .queued || transfer.status == .connecting || transfer.status == .transferring {
                                     Button("Cancel") {
                                         controller.cancelTransfer(transferId: transfer.transferId)
+                                    }
+                                    .controlSize(.small)
+                                } else if transfer.direction == .incoming && transfer.status == .completed {
+                                    Button("Copy") {
+                                        controller.copyReceivedFile(transferId: transfer.transferId)
+                                    }
+                                    .controlSize(.small)
+                                    Button("Open") {
+                                        controller.openReceivedFile(transferId: transfer.transferId)
+                                    }
+                                    .controlSize(.small)
+                                    Button("Finder") {
+                                        controller.revealReceivedFile(transferId: transfer.transferId)
                                     }
                                     .controlSize(.small)
                                 }
@@ -279,28 +363,37 @@ struct ContentView: View {
                                     value: Double(transfer.transferredBytes),
                                     total: Double(transfer.totalBytes)
                                 )
+                                .tint(KinPalette.cobalt)
                             }
                         }
                     }
                 }
-                .padding(6)
             }
+            .padding(16)
+            .kinGlassSurface(cornerRadius: 18)
         }
     }
 
     @ViewBuilder
     private func notificationsCard(for device: DeviceInfo) -> some View {
         let deviceNotifications = controller.notifications.filter { $0.deviceId == device.deviceId }
-        GroupBox("Phone Notifications") {
-            if controller.submittedReplyDeviceId == device.deviceId {
-                Text("Reply submitted").font(.caption).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Phone Notifications")
+                    .font(.headline)
+                Spacer()
+                if controller.submittedReplyDeviceId == device.deviceId {
+                    Text("Reply submitted")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
+
             if deviceNotifications.isEmpty {
                 Text("No active notifications from this phone.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(6)
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(deviceNotifications, id: \.id) { item in
@@ -346,9 +439,10 @@ struct ContentView: View {
                         Divider()
                     }
                 }
-                .padding(6)
             }
         }
+        .padding(16)
+        .kinGlassSurface(cornerRadius: 18)
     }
 
     private func reachabilityLabel(_ reachability: Reachability) -> String {
@@ -379,7 +473,7 @@ private struct DeviceSidebarRow: View {
     var body: some View {
         HStack {
             Image(systemName: device.reachability == .connected ? "iphone" : "iphone.slash")
-                .foregroundStyle(device.reachability == .connected ? Color.accentColor : Color.secondary)
+                .foregroundStyle(device.reachability == .connected ? KinPalette.cobalt : Color.secondary)
             VStack(alignment: .leading, spacing: 2) {
                 Text(device.deviceName)
                     .font(.body)
@@ -415,6 +509,7 @@ private struct PairingBannerRow: View {
                         controller.acceptPairing(pairingId: pairing.pairingId)
                     }
                     .buttonStyle(.borderedProminent)
+                    .tint(KinPalette.cobalt)
                     .controlSize(.small)
                 }
                 Button("Decline") {

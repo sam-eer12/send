@@ -5,6 +5,8 @@ import WidgetKit
 struct BatteryTimelineEntry: TimelineEntry {
     let date: Date
     let snapshot: BatterySnapshot?
+    let localMacBattery: LocalBatteryReading?
+    let localMacName: String
 }
 
 struct BatteryTimelineProvider: TimelineProvider {
@@ -16,24 +18,40 @@ struct BatteryTimelineProvider: TimelineProvider {
             snapshot: BatterySnapshot(
                 deviceId: "placeholder",
                 phoneName: "Android Phone",
-                charge: 82,
-                isCharging: true,
+                charge: 50,
+                isCharging: false,
                 isConnected: true,
                 sampledAt: Date(),
-                lastSeenAt: Date()
-            )
+                lastSeenAt: Date(),
+                macName: "MacBook Air",
+                macCharge: 79,
+                macIsCharging: true
+            ),
+            localMacBattery: LocalBatteryReading(charge: 79, isCharging: true, isOnACPower: true),
+            localMacName: "MacBook Air"
         )
     }
 
     func getSnapshot(in context: Context, completion: @escaping (BatteryTimelineEntry) -> Void) {
-        let entry = BatteryTimelineEntry(date: Date(), snapshot: store.load())
+        let snapshot = store.load()
+        let entry = BatteryTimelineEntry(
+            date: Date(),
+            snapshot: snapshot,
+            localMacBattery: MacLocalBattery.current(),
+            localMacName: snapshot?.macName ?? Host.current().localizedName ?? "Mac"
+        )
         completion(entry)
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<BatteryTimelineEntry>) -> Void) {
         let now = Date()
         let snapshot = store.load()
-        let entry = BatteryTimelineEntry(date: now, snapshot: snapshot)
+        let entry = BatteryTimelineEntry(
+            date: now,
+            snapshot: snapshot,
+            localMacBattery: MacLocalBattery.current(),
+            localMacName: snapshot?.macName ?? Host.current().localizedName ?? "Mac"
+        )
         let nextRefresh = Calendar.current.date(byAdding: .minute, value: 15, to: now) ?? now.addingTimeInterval(900)
         completion(Timeline(entries: [entry], policy: .after(nextRefresh)))
     }
@@ -43,116 +61,230 @@ struct BatteryStatusWidgetView: View {
     let entry: BatteryTimelineEntry
     @Environment(\.widgetFamily) private var family
 
-    var body: some View {
-        if let snapshot = entry.snapshot {
-            contentView(for: snapshot)
-                .containerBackground(.fill.tertiary, for: .widget)
-        } else {
-            VStack(alignment: .leading, spacing: 6) {
-                Image(systemName: "iphone.slash")
-                    .font(.title2)
-                    .foregroundStyle(.secondary)
-                Text("No Paired Phone")
-                    .font(.headline)
-                Text("Pair in Kin")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .containerBackground(.fill.tertiary, for: .widget)
-        }
+    private var resolvedMacCharge: Int? {
+        entry.localMacBattery?.charge ?? entry.snapshot?.macCharge
     }
 
-    @ViewBuilder
-    private func contentView(for snapshot: BatterySnapshot) -> some View {
-        let stale = snapshot.isStale(referenceDate: entry.date)
-        let chargeValue = Double(snapshot.charge ?? 0)
-        let tintColor: Color = {
-            if !snapshot.isConnected || stale {
-                return .secondary
-            }
-            if snapshot.isCharging {
-                return .green
-            }
-            if (snapshot.charge ?? 100) <= 20 {
-                return .orange
-            }
-            return .accentColor
-        }()
+    private var resolvedMacCharging: Bool {
+        entry.localMacBattery?.isCharging ?? entry.snapshot?.macIsCharging ?? false
+    }
 
-        if family == .systemSmall {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .center) {
-                    Gauge(value: chargeValue, in: 0...100) {
-                        Image(systemName: snapshot.isCharging ? "bolt.fill" : "iphone")
-                    } currentValueLabel: {
-                        Text(snapshot.charge.map { "\($0)" } ?? "—")
-                            .font(.system(.caption, design: .rounded).bold())
-                    }
-                    .gaugeStyle(.accessoryCircular)
-                    .tint(tintColor)
+    var body: some View {
+        Group {
+            if family == .systemSmall {
+                smallLayout
+            } else {
+                mediumLayout
+            }
+        }
+        .containerBackground(.ultraThinMaterial, for: .widget)
+    }
 
-                    Spacer()
+    private var smallLayout: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 14) {
+                ringColumn(
+                    charge: resolvedMacCharge,
+                    isCharging: resolvedMacCharging,
+                    isConnected: true,
+                    label: "Mac",
+                    useComputerSymbol: true
+                )
 
+                if let snapshot = entry.snapshot {
+                    let stale = snapshot.isStale(referenceDate: entry.date)
+                    ringColumn(
+                        charge: snapshot.charge,
+                        isCharging: snapshot.isCharging,
+                        isConnected: snapshot.isConnected && !stale,
+                        label: snapshot.phoneName,
+                        useComputerSymbol: false
+                    )
+                } else {
+                    ringColumn(
+                        charge: nil,
+                        isCharging: false,
+                        isConnected: false,
+                        label: "Pair",
+                        useComputerSymbol: false
+                    )
+                }
+            }
+            .frame(maxWidth: .infinity)
+
+            if let snapshot = entry.snapshot {
+                HStack(spacing: 4) {
                     Circle()
                         .fill(snapshot.isConnected ? Color.green : Color.secondary.opacity(0.6))
-                        .frame(width: 8, height: 8)
-                }
-
-                Text(snapshot.phoneName)
-                    .font(.headline)
-                    .lineLimit(1)
-
-                HStack(spacing: 4) {
+                        .frame(width: 6, height: 6)
+                    Text(snapshot.phoneName)
+                        .lineLimit(1)
+                    Spacer(minLength: 2)
                     Text(snapshot.statusSummary)
-                    if stale || !snapshot.isConnected {
-                        Text("·")
-                        Text(snapshot.lastSeenAt, style: .relative)
-                    }
                 }
                 .font(.caption2)
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        } else {
-            HStack(spacing: 14) {
-                Gauge(value: chargeValue, in: 0...100) {
-                    Image(systemName: snapshot.isCharging ? "bolt.fill" : "iphone")
-                } currentValueLabel: {
-                    Text(snapshot.charge.map { "\($0)%" } ?? "—")
-                        .font(.system(.caption, design: .rounded).bold())
-                }
-                .gaugeStyle(.accessoryCircular)
-                .tint(tintColor)
-                .scaleEffect(1.15)
-
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(snapshot.isConnected ? Color.green : Color.secondary.opacity(0.6))
-                            .frame(width: 8, height: 8)
-                        Text(snapshot.phoneName)
-                            .font(.headline)
-                            .lineLimit(1)
-                    }
-
-                    Text(snapshot.isConnected ? (snapshot.isCharging ? "Charging on LAN" : "Connected on LAN") : "Offline (cached reading)")
-                        .font(.subheadline)
-                        .foregroundStyle(stale || !snapshot.isConnected ? .secondary : .primary)
-
-                    HStack(spacing: 4) {
-                        Text(stale || !snapshot.isConnected ? "Last seen" : "Updated")
-                        Text(snapshot.sampledAt ?? snapshot.lastSeenAt, style: .relative)
-                    }
-                    .font(.caption)
+            } else {
+                Text("Pair phone in Kin")
+                    .font(.caption2)
                     .foregroundStyle(.secondary)
-                }
-
-                Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+    }
+
+    private var mediumLayout: some View {
+        HStack(spacing: 18) {
+            deviceDetailTile(
+                title: entry.localMacName,
+                charge: resolvedMacCharge,
+                isCharging: resolvedMacCharging,
+                isConnected: true,
+                subtitle: resolvedMacCharging ? "Charging" : "This Mac",
+                useComputerSymbol: true,
+                timestamp: nil
+            )
+
+            Divider()
+                .opacity(0.3)
+
+            if let snapshot = entry.snapshot {
+                let stale = snapshot.isStale(referenceDate: entry.date)
+                deviceDetailTile(
+                    title: snapshot.phoneName,
+                    charge: snapshot.charge,
+                    isCharging: snapshot.isCharging,
+                    isConnected: snapshot.isConnected && !stale,
+                    subtitle: snapshot.isConnected ? (snapshot.isCharging ? "Charging" : "Connected") : "Offline",
+                    useComputerSymbol: false,
+                    timestamp: snapshot.sampledAt ?? snapshot.lastSeenAt
+                )
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    Image(systemName: "iphone.slash")
+                        .font(.title2)
+                        .foregroundStyle(.secondary)
+                    Text("No Paired Phone")
+                        .font(.headline)
+                    Text("Pair in Kin")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func ringColumn(
+        charge: Int?,
+        isCharging: Bool,
+        isConnected: Bool,
+        label: String,
+        useComputerSymbol: Bool
+    ) -> some View {
+        let tint = ringColor(charge: charge, isCharging: isCharging, isConnected: isConnected)
+        return VStack(spacing: 5) {
+            ZStack {
+                Gauge(value: Double(charge ?? 0), in: 0...100) {
+                    EmptyView()
+                } currentValueLabel: {
+                    EmptyView()
+                }
+                .gaugeStyle(.accessoryCircularCapacity)
+                .tint(tint)
+
+                if useComputerSymbol {
+                    Image("ms_computer")
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 16, height: 16)
+                        .foregroundStyle(isConnected ? .primary : .secondary)
+                } else {
+                    Image(systemName: isCharging ? "bolt.fill" : "iphone")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(isConnected ? .primary : .secondary)
+                }
+            }
+
+            Text(charge.map { "\($0)%" } ?? "—")
+                .font(.system(.subheadline, design: .rounded).bold())
+                .foregroundStyle(isConnected ? .primary : .secondary)
+
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+    }
+
+    private func deviceDetailTile(
+        title: String,
+        charge: Int?,
+        isCharging: Bool,
+        isConnected: Bool,
+        subtitle: String,
+        useComputerSymbol: Bool,
+        timestamp: Date?
+    ) -> some View {
+        let tint = ringColor(charge: charge, isCharging: isCharging, isConnected: isConnected)
+        return HStack(spacing: 12) {
+            ZStack {
+                Gauge(value: Double(charge ?? 0), in: 0...100) {
+                    EmptyView()
+                } currentValueLabel: {
+                    EmptyView()
+                }
+                .gaugeStyle(.accessoryCircularCapacity)
+                .tint(tint)
+                .scaleEffect(1.08)
+
+                if useComputerSymbol {
+                    Image("ms_computer")
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 16, height: 16)
+                        .foregroundStyle(isConnected ? .primary : .secondary)
+                } else {
+                    Image(systemName: isCharging ? "bolt.fill" : "iphone")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(isConnected ? .primary : .secondary)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(charge.map { "\($0)%" } ?? "—")
+                    .font(.system(.title3, design: .rounded).bold())
+                Text(title)
+                    .font(.caption.bold())
+                    .lineLimit(1)
+                if let timestamp {
+                    HStack(spacing: 3) {
+                        Text(subtitle)
+                        Text("·")
+                        Text(timestamp, style: .relative)
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                } else {
+                    Text(subtitle)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func ringColor(charge: Int?, isCharging: Bool, isConnected: Bool) -> Color {
+        guard let charge, isConnected else { return .secondary }
+        if isCharging { return .green }
+        if charge <= 20 { return .orange }
+        return .green
     }
 }
 
@@ -163,8 +295,8 @@ struct BatteryStatusWidget: Widget {
         StaticConfiguration(kind: kind, provider: BatteryTimelineProvider()) { entry in
             BatteryStatusWidgetView(entry: entry)
         }
-        .configurationDisplayName("Phone Battery")
-        .description("Shows your paired Android phone's battery level and connection freshness.")
+        .configurationDisplayName("Kin Batteries")
+        .description("Shows your MacBook and paired Android phone battery levels.")
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
