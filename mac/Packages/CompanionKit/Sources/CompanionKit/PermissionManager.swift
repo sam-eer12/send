@@ -17,18 +17,23 @@ public final class PermissionManager: ObservableObject {
     @Published public private(set) var downloadFolderStatus: PermissionStatus = .unknown
 
     private let isBundledApp: Bool
+    private let notificationCenter: NotificationCenter
     private var activeObserver: NSObjectProtocol?
     private var localNetworkProbe: NWListener?
     private var probeTimeoutTask: Task<Void, Never>?
     private var lastObservedDownloadPath: String?
 
     public init(
-        isBundledApp: Bool = Bundle.main.bundleURL.pathExtension == "app" && Bundle.main.bundleIdentifier != nil
+        isBundledApp: Bool = Bundle.main.bundleURL.pathExtension == "app" && Bundle.main.bundleIdentifier != nil,
+        observeAppActivation: Bool? = nil,
+        notificationCenter: NotificationCenter = .default
     ) {
         self.isBundledApp = isBundledApp
+        self.notificationCenter = notificationCenter
 
-        if isBundledApp {
-            activeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+        let shouldObserve = observeAppActivation ?? isBundledApp
+        if shouldObserve {
+            activeObserver = notificationCenter.addObserver(
                 forName: NSApplication.didBecomeActiveNotification,
                 object: nil,
                 queue: .main
@@ -36,6 +41,9 @@ public final class PermissionManager: ObservableObject {
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     self.refreshAll(downloadFolderPath: self.lastObservedDownloadPath)
+                    if self.localNetworkStatus != .granted {
+                        self.probeLocalNetwork()
+                    }
                 }
             }
         }
@@ -43,7 +51,7 @@ public final class PermissionManager: ObservableObject {
 
     deinit {
         if let observer = activeObserver {
-            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+            notificationCenter.removeObserver(observer)
         }
     }
 
@@ -119,6 +127,7 @@ public final class PermissionManager: ObservableObject {
             listener.start(queue: DispatchQueue(label: "com.androidmac.companion.localnetworkprobe"))
             probeTimeoutTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: 2_500_000_000)
+                guard !Task.isCancelled else { return }
                 self?.stopLocalNetworkProbe()
             }
         } catch {

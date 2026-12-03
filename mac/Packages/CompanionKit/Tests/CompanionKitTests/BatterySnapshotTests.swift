@@ -1,6 +1,7 @@
 import CompanionCoreBindings
 import CompanionKit
 import CompanionShared
+import Darwin
 import Foundation
 import XCTest
 
@@ -57,7 +58,7 @@ final class BatterySnapshotTests: XCTestCase {
                 deviceName: "SwiftTestMac",
                 enableSystemClipboard: false,
                 discoveryLoopback: true,
-                discoveryPort: 25178
+                discoveryPort: freeLoopbackUdpPort()
             ),
             listener: DummyListener()
         )
@@ -75,5 +76,34 @@ final class BatterySnapshotTests: XCTestCase {
             XCTAssertTrue("\(error)".contains("device_not_found"))
         }
         try engine.shutdown()
+    }
+
+    private func freeLoopbackUdpPort() -> UInt16 {
+        let fd = Darwin.socket(AF_INET, SOCK_DGRAM, 0)
+        precondition(fd >= 0, "Failed to create UDP socket")
+        defer { Darwin.close(fd) }
+
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = 0
+        addr.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
+
+        let bindResult = withUnsafePointer(to: &addr) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+                Darwin.bind(fd, sa, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        precondition(bindResult == 0, "Failed to bind ephemeral UDP port")
+
+        var boundAddr = sockaddr_in()
+        var len = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let nameResult = withUnsafeMutablePointer(to: &boundAddr) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+                Darwin.getsockname(fd, sa, &len)
+            }
+        }
+        precondition(nameResult == 0, "Failed to read bound UDP port")
+        return UInt16(bigEndian: boundAddr.sin_port)
     }
 }

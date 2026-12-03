@@ -1,6 +1,7 @@
 import AppKit
 import CompanionKit
 import CompanionShared
+import Darwin
 import Foundation
 import XCTest
 
@@ -95,7 +96,7 @@ final class MacBackendPhaseATests: XCTestCase {
         controller.start(
             deviceName: "TestMac",
             discoveryLoopback: true,
-            discoveryPort: 25189,
+            discoveryPort: freeLoopbackUdpPort(),
             enableSystemClipboard: false
         )
         XCTAssertTrue(controller.isRunning)
@@ -115,5 +116,76 @@ final class MacBackendPhaseATests: XCTestCase {
         XCTAssertTrue(controller.activeReceivePopups.isEmpty)
 
         controller.stop()
+    }
+
+    func testPermissionManagerRefreshesDownloadFolderOnAppActivation() async throws {
+        let center = NotificationCenter()
+        let manager = PermissionManager(
+            isBundledApp: false,
+            observeAppActivation: true,
+            notificationCenter: center
+        )
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("perm-focus-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let targetPath = tempDir.appendingPathComponent("target", isDirectory: true)
+        try Data("blocker".utf8).write(to: targetPath)
+        XCTAssertFalse(manager.verifyDownloadFolder(path: targetPath.path))
+        XCTAssertEqual(manager.downloadFolderStatus, .denied)
+
+        try FileManager.default.removeItem(at: targetPath)
+        try FileManager.default.createDirectory(at: targetPath, withIntermediateDirectories: true)
+
+        center.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+
+        for _ in 0..<50 {
+            if manager.downloadFolderStatus == .granted {
+                break
+            }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertEqual(manager.downloadFolderStatus, .granted)
+    }
+
+    func testFileActionHelperHandlesMissingFileGracefully() {
+        let missing = FileManager.default.temporaryDirectory
+            .appendingPathComponent("nonexistent-\(UUID().uuidString).txt")
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+
+        XCTAssertFalse(FileActionHelper.copyFileToPasteboard(missing, pasteboard: pasteboard))
+        XCTAssertFalse(FileActionHelper.openFile(missing))
+        XCTAssertTrue(FileActionHelper.availableApplications(for: missing).isEmpty)
+    }
+
+    private func freeLoopbackUdpPort() -> UInt16 {
+        let fd = Darwin.socket(AF_INET, SOCK_DGRAM, 0)
+        precondition(fd >= 0, "Failed to create UDP socket")
+        defer { Darwin.close(fd) }
+
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = 0
+        addr.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
+
+        let bindResult = withUnsafePointer(to: &addr) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+                Darwin.bind(fd, sa, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        precondition(bindResult == 0, "Failed to bind ephemeral UDP port")
+
+        var boundAddr = sockaddr_in()
+        var len = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let nameResult = withUnsafeMutablePointer(to: &boundAddr) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+                Darwin.getsockname(fd, sa, &len)
+            }
+        }
+        precondition(nameResult == 0, "Failed to read bound UDP port")
+        return UInt16(bigEndian: boundAddr.sin_port)
     }
 }
