@@ -19,5 +19,11 @@ android/**/build/
 android/**/bin/
 android/.idea/
 *.iml
+android/app/release/
+*.apk
+*.aab
 *.keystore
 *.jks
+
+# Local UI mockups
+uimockup/

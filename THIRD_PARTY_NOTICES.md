@@ -36,6 +36,17 @@ SOFTWARE.
 
 Both the macOS Rust engine (`engine/companion-core` via Ferry) and the Android Kotlin protocol module (`android/core-protocol`) implement interoperability with KDE Connect protocol v8 packet schemas (`https://github.com/KDE/kdeconnect-meta/blob/work/protocol-schemas/protocol.md`).
 
+## Google Material Symbols
+
+- **Source:** https://fonts.google.com/icons (Material Symbols Outlined)
+- **Icons Included:** `computer`, `computer_arrow_up`, `file_open`, `file_copy`, `search`, `more_vert`
+- **License:** Apache License 2.0
+
+## Kyant0 / AndroidLiquidGlass (`io.github.kyant0:backdrop`, `io.github.kyant0:shapes`)
+
+- **Source:** https://github.com/Kyant0/AndroidLiquidGlass
+- **License:** Apache License 2.0
+
 ## Dependency Licenses
 
 Additional Rust, Swift, and Android/Kotlin dependencies are resolved through Cargo, Swift Package Manager, and Gradle respectively. Run `cargo metadata --manifest-path engine/Cargo.toml` or inspect the Cargo/Gradle lockfiles and dependency manifests for full transitive license metadata prior to public distribution.
