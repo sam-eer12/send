@@ -82,7 +82,7 @@ For **Self-Signed macOS Distribution** (`.app` / `.zip` / `.dmg` in `dist/`):
 # Optional: SIGN_IDENTITY="My Self-Signed Cert" ./scripts/package-mac-selfsigned.sh
 ./scripts/package-mac-selfsigned.sh
 ```
-> Self-signed builds use `mac/CompanionApp/CompanionSelfSigned.entitlements` (without the Apple-profile-restricted `application-groups` entitlement and widget extension) so macOS launches the app cleanly. Recipients bypass Gatekeeper on first launch via **System Settings → Privacy & Security → Open Anyway** (or `xattr -dr com.apple.quarantine /Applications/Companion.app`).
+> Self-signed builds use `mac/CompanionApp/CompanionSelfSigned.entitlements` (without the Apple-profile-restricted `application-groups` entitlement and widget extension) so macOS launches the app cleanly. Recipients bypass Gatekeeper on first launch via **System Settings → Privacy & Security → Open Anyway** (or `xattr -dr com.apple.quarantine /Applications/Kin.app`).
 
 ### 5. Android Companion (`:core-protocol` Tests & Debug APK)
 ```sh

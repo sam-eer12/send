@@ -13,6 +13,7 @@
 		100000000000000000000104 /* CompanionKit in Frameworks */ = {isa = PBXBuildFile; productRef = 500000000000000000000101 /* CompanionKit */; };
 		100000000000000000000105 /* CompanionShared in Frameworks */ = {isa = PBXBuildFile; productRef = 500000000000000000000102 /* CompanionShared */; };
 		100000000000000000000106 /* CompanionWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 200000000000000000000200 /* CompanionWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		100000000000000000000107 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000106 /* Assets.xcassets */; };
 		100000000000000000000201 /* CompanionWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000201 /* CompanionWidgetBundle.swift */; };
 		100000000000000000000202 /* BatteryWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000202 /* BatteryWidget.swift */; };
 		100000000000000000000203 /* CompanionShared in Frameworks */ = {isa = PBXBuildFile; productRef = 500000000000000000000201 /* CompanionShared */; };
@@ -45,12 +46,13 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		200000000000000000000100 /* Companion.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Companion.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		200000000000000000000100 /* Kin.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Kin.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		200000000000000000000101 /* CompanionApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionApp.swift; sourceTree = "<group>"; };
 		200000000000000000000102 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		200000000000000000000103 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		200000000000000000000104 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		200000000000000000000105 /* Companion.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Companion.entitlements; sourceTree = "<group>"; };
+		200000000000000000000106 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		200000000000000000000200 /* CompanionWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = CompanionWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		200000000000000000000201 /* CompanionWidgetBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionWidgetBundle.swift; sourceTree = "<group>"; };
 		200000000000000000000202 /* BatteryWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatteryWidget.swift; sourceTree = "<group>"; };
@@ -101,6 +103,7 @@
 				200000000000000000000103 /* SettingsView.swift */,
 				200000000000000000000104 /* Info.plist */,
 				200000000000000000000105 /* Companion.entitlements */,
+				200000000000000000000106 /* Assets.xcassets */,
 			);
 			path = CompanionApp;
 			sourceTree = "<group>";
@@ -128,7 +131,7 @@
 		210000000000000000000400 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				200000000000000000000100 /* Companion.app */,
+				200000000000000000000100 /* Kin.app */,
 				200000000000000000000200 /* CompanionWidgetExtension.appex */,
 			);
 			name = Products;
@@ -156,8 +159,8 @@
 				500000000000000000000101 /* CompanionKit */,
 				500000000000000000000102 /* CompanionShared */,
 			);
-			productName = Companion;
-			productReference = 200000000000000000000100 /* Companion.app */;
+			productName = Kin;
+			productReference = 200000000000000000000100 /* Kin.app */;
 			productType = "com.apple.product-type.application";
 		};
 		400000000000000000000200 /* CompanionWidgetExtension */ = {
@@ -225,6 +228,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				100000000000000000000107 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -318,6 +322,7 @@
 		610000000000000000000101 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = CompanionApp/Companion.entitlements;
 				CODE_SIGN_IDENTITY = "-";
 				INFOPLIST_FILE = CompanionApp/Info.plist;
@@ -326,13 +331,14 @@
 					"@executable_path/../Frameworks",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.androidmac.companion;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_NAME = Kin;
 			};
 			name = Debug;
 		};
 		610000000000000000000102 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = CompanionApp/Companion.entitlements;
 				CODE_SIGN_IDENTITY = "-";
 				INFOPLIST_FILE = CompanionApp/Info.plist;
@@ -341,7 +347,7 @@
 					"@executable_path/../Frameworks",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.androidmac.companion;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_NAME = Kin;
 			};
 			name = Release;
 		};

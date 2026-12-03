@@ -15,7 +15,7 @@ struct CompanionApp: App {
             menuBarLabel
         }
 
-        Window("Android–Mac Companion", id: "main") {
+        Window("Kin", id: "main") {
             ContentView(controller: controller)
                 .frame(minWidth: 740, minHeight: 500)
                 .onAppear {
@@ -81,7 +81,7 @@ struct CompanionApp: App {
             Divider()
         }
 
-        Button("Open Companion Window") {
+        Button("Open Kin") {
             NSApp.activate(ignoringOtherApps: true)
             openWindow(id: "main")
         }
@@ -92,7 +92,7 @@ struct CompanionApp: App {
 
         Divider()
 
-        Button("Quit Android–Mac Companion") {
+        Button("Quit Kin") {
             controller.stop()
             NSApp.terminate(nil)
         }

@@ -33,7 +33,7 @@ TMP_DERIVED="$(mktemp -d)"
 TMP_DMG_STAGE="$(mktemp -d)"
 trap 'rm -rf "$TMP_DERIVED" "$TMP_DMG_STAGE"' EXIT
 
-echo "==> Building Companion.app ($CONFIGURATION)"
+echo "==> Building Kin.app ($CONFIGURATION)"
 xcodebuild \
   -project "$ROOT_DIR/mac/Companion.xcodeproj" \
   -scheme Companion \
@@ -43,16 +43,16 @@ xcodebuild \
   CODE_SIGNING_ALLOWED=NO \
   build
 
-BUILT_APP="$TMP_DERIVED/Build/Products/$CONFIGURATION/Companion.app"
+BUILT_APP="$TMP_DERIVED/Build/Products/$CONFIGURATION/Kin.app"
 if [[ ! -d "$BUILT_APP" ]]; then
-  echo "Expected Companion.app not found at $BUILT_APP" >&2
+  echo "Expected Kin.app not found at $BUILT_APP" >&2
   exit 1
 fi
 
 DIST_DIR="$ROOT_DIR/dist"
-OUT_APP="$DIST_DIR/Companion.app"
-OUT_ZIP="$DIST_DIR/AndroidMacCompanion-macos-arm64.zip"
-OUT_DMG="$DIST_DIR/AndroidMacCompanion-macos-arm64.dmg"
+OUT_APP="$DIST_DIR/Kin.app"
+OUT_ZIP="$DIST_DIR/Kin-macos-arm64.zip"
+OUT_DMG="$DIST_DIR/Kin-macos-arm64.dmg"
 
 rm -rf "$OUT_APP" "$OUT_ZIP" "$OUT_DMG"
 mkdir -p "$DIST_DIR"
@@ -72,7 +72,7 @@ if [[ -d "$WIDGET_APPEX" ]]; then
 fi
 
 ENTITLEMENTS="$ROOT_DIR/mac/CompanionApp/CompanionSelfSigned.entitlements"
-echo "==> Signing Companion.app with identity: $SIGN_IDENTITY"
+echo "==> Signing Kin.app with identity: $SIGN_IDENTITY"
 codesign --force --deep --sign "$SIGN_IDENTITY" --entitlements "$ENTITLEMENTS" "$OUT_APP"
 
 echo "==> Verifying signature"
@@ -82,10 +82,10 @@ echo "==> Creating ZIP archive"
 ditto -c -k --sequesterRsrc --keepParent "$OUT_APP" "$OUT_ZIP"
 
 echo "==> Creating DMG image"
-cp -R "$OUT_APP" "$TMP_DMG_STAGE/Companion.app"
+cp -R "$OUT_APP" "$TMP_DMG_STAGE/Kin.app"
 ln -s /Applications "$TMP_DMG_STAGE/Applications"
 hdiutil create \
-  -volname "Android-Mac Companion" \
+  -volname "Kin" \
   -srcfolder "$TMP_DMG_STAGE" \
   -ov \
   -format UDZO \
@@ -98,6 +98,6 @@ echo "    ZIP: $OUT_ZIP"
 echo "    DMG: $OUT_DMG"
 echo ""
 echo "First-launch note for recipients (self-signed, non-notarized):"
-echo "  1. Move Companion.app to /Applications."
+echo "  1. Move Kin.app to /Applications."
 echo "  2. If macOS Gatekeeper blocks launch, open System Settings -> Privacy & Security -> Open Anyway,"
-echo "     or run: xattr -dr com.apple.quarantine /Applications/Companion.app"
+echo "     or run: xattr -dr com.apple.quarantine /Applications/Kin.app"

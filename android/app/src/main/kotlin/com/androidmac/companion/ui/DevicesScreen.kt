@@ -197,7 +197,7 @@ fun DevicesScreen(
         if (uiState.peers.isEmpty()) {
             item {
                 Text(
-                    "No Macs discovered yet. Start the Companion app on your Mac on the same Wi-Fi.",
+                    "No Macs discovered yet. Start Kin on your Mac on the same Wi-Fi.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

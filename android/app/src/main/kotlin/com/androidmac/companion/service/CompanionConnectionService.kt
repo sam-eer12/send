@@ -25,6 +25,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.androidmac.companion.CompanionApplication
 import com.androidmac.companion.MainActivity
+import com.androidmac.companion.R
 import com.androidmac.companion.ServiceConnectionState
 import com.androidmac.companion.platform.BatteryMonitor
 import kotlinx.coroutines.CoroutineScope
@@ -197,8 +198,8 @@ class CompanionConnectionService : Service() {
         )
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-            .setContentTitle("Android–Mac Companion")
+            .setSmallIcon(R.drawable.ic_stat_kin)
+            .setContentTitle(getString(R.string.app_name))
             .setContentText("Local-network link active")
             .setOngoing(true)
             .setContentIntent(openIntent)

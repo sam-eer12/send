@@ -16,7 +16,7 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "400000000000000000000100"
-               BuildableName = "Companion.app"
+               BuildableName = "Kin.app"
                BlueprintName = "Companion"
                ReferencedContainer = "container:Companion.xcodeproj">
             </BuildableReference>
@@ -45,7 +45,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "400000000000000000000100"
-            BuildableName = "Companion.app"
+            BuildableName = "Kin.app"
             BlueprintName = "Companion"
             ReferencedContainer = "container:Companion.xcodeproj">
          </BuildableReference>
@@ -62,7 +62,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "400000000000000000000100"
-            BuildableName = "Companion.app"
+            BuildableName = "Kin.app"
             BlueprintName = "Companion"
             ReferencedContainer = "container:Companion.xcodeproj">
          </BuildableReference>

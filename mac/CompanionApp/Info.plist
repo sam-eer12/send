@@ -4,6 +4,8 @@
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleDisplayName</key>
+	<string>Kin</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -23,7 +25,7 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Android–Mac Companion discovers and connects to your paired Android device over the local Wi-Fi network.</string>
+	<string>Kin discovers and connects to your paired Android device over the local Wi-Fi network.</string>
 	<key>CompanionAppGroupIdentifier</key>
 	<string>$(TeamIdentifierPrefix)com.androidmac.companion</string>
 </dict>

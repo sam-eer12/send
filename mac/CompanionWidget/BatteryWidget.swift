@@ -54,7 +54,7 @@ struct BatteryStatusWidgetView: View {
                     .foregroundStyle(.secondary)
                 Text("No Paired Phone")
                     .font(.headline)
-                Text("Pair in Android–Mac Companion")
+                Text("Pair in Kin")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

@@ -31,7 +31,7 @@ fun OnboardingScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(
-            text = "Android–Mac Companion",
+            text = "Kin",
             style = MaterialTheme.typography.headlineMedium
         )
         Text(
