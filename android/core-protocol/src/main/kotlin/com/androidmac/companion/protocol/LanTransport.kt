@@ -178,7 +178,7 @@ class LanTransport(
 
     private val sockets = SocketGroup()
     private val reservations = mutableMapOf<String, Reservation>()
-    private val replacements = mutableMapOf<String, Reservation>()
+    private val replacements = mutableMapOf<String, MutableSet<Reservation>>()
     private val backoff = ConcurrentHashMap<String, BackoffState>()
     private val lastUnicastReplyMs = ConcurrentHashMap<String, Long>()
     private val capacity = Semaphore(config.maxConcurrentConnections)
@@ -455,8 +455,13 @@ class LanTransport(
                     // For the control socket the TCP dialer becomes the TLS server.
                     tls.handshake(socket, client = discovered == null, plain.deviceId, pin)
                 } catch (mismatch: PeerCertificateMismatchException) {
-                    recordCertMismatchBackoff(plain.deviceId)
-                    events.certificateMismatch(plain, socket.inetAddress)
+                    releaseReservation(peerId, reservation)
+                    if (reservation?.replacement != true) {
+                        recordCertMismatchBackoff(plain.deviceId)
+                        events.certificateMismatch(plain, socket.inetAddress)
+                    } else if (reservation.outgoing) {
+                        recordTransientBackoff(plain.deviceId)
+                    }
                     return@launch
                 }
                 secure = tlsSocket
@@ -470,12 +475,14 @@ class LanTransport(
                     plain,
                     minProtocolVersion = minVersion
                 )
+                if (!handshakeDone.compareAndSet(false, true)) {
+                    return@launch
+                }
+                deadline.cancel()
                 val peerPort = discovered?.tcpPort ?: authenticated.tcpPort ?: trusted?.lastPort
                 if (!establish(authenticated.deviceId, reservation, tlsSocket.inetAddress, peerPort, tlsSocket)) {
                     return@launch
                 }
-                handshakeDone.set(true)
-                deadline.cancel()
                 tlsSocket.soTimeout = 0
                 backoff.remove(authenticated.deviceId)
                 if (trusted != null) {
@@ -497,31 +504,31 @@ class LanTransport(
                     events.received(connection, packet)
                 }
             } catch (_: IOException) {
-                if (session == null) peerId?.let(::recordTransientBackoff)
+                if (session == null && (reservation?.replacement != true || reservation.outgoing)) {
+                    peerId?.let(::recordTransientBackoff)
+                }
             } catch (_: IllegalArgumentException) {
-                if (session == null) peerId?.let(::recordTransientBackoff)
+                if (session == null && (reservation?.replacement != true || reservation.outgoing)) {
+                    peerId?.let(::recordTransientBackoff)
+                }
             } catch (_: IllegalStateException) {
-                if (session == null) peerId?.let(::recordTransientBackoff)
+                if (session == null && (reservation?.replacement != true || reservation.outgoing)) {
+                    peerId?.let(::recordTransientBackoff)
+                }
             } finally {
                 handshakeDone.set(true)
                 deadline.cancel()
-                session?.let {
-                    runCatching { it.close() }
-                    events.disconnected(it)
-                }
-                if (session == null) {
+                releaseReservation(peerId, reservation)
+                if (session != null) {
+                    runCatching { session.close() }
+                } else {
                     secure?.let { runCatching { it.close() } }
                 }
                 secure?.let { sockets.remove(it) }
                 runCatching { socket.close() }
                 sockets.remove(socket)
-                synchronized(reservations) {
-                    if (peerId != null && reservation != null) {
-                        if (reservations[peerId] === reservation) reservations.remove(peerId)
-                        if (replacements[peerId] === reservation) replacements.remove(peerId)
-                    }
-                }
                 capacity.release()
+                session?.let { events.disconnected(it) }
             }
         }
     }
@@ -545,9 +552,21 @@ class LanTransport(
             if (current == null || !current.live) {
                 return@synchronized reserve(id, socket, outgoing)
             }
-            if (replacements[id] != null) return@synchronized null
-            Reservation(socket, outgoing, replacement = true).also { replacements[id] = it }
+            val pending = replacements.getOrPut(id) { mutableSetOf() }
+            if (pending.size >= MAX_PENDING_REPLACEMENTS_PER_PEER) return@synchronized null
+            Reservation(socket, outgoing, replacement = true).also { pending.add(it) }
         }
+
+    private fun releaseReservation(id: String?, reservation: Reservation?) {
+        if (id == null || reservation == null) return
+        synchronized(reservations) {
+            if (reservations[id] === reservation) reservations.remove(id)
+            replacements[id]?.let { pending ->
+                pending.remove(reservation)
+                if (pending.isEmpty()) replacements.remove(id)
+            }
+        }
+    }
 
     private fun establish(
         id: String,
@@ -558,6 +577,7 @@ class LanTransport(
     ): Boolean {
         if (reservation == null) return false
         var superseded: Reservation? = null
+        var obsoleteReplacements: List<Reservation> = emptyList()
         val accepted = synchronized(reservations) {
             if (!reservation.replacement) {
                 if (reservations[id] !== reservation) return@synchronized false
@@ -567,7 +587,9 @@ class LanTransport(
                 reservation.secureSocket = secureSocket
                 true
             } else {
-                if (replacements[id] !== reservation) return@synchronized false
+                val pending = replacements[id]
+                if (pending == null || !pending.remove(reservation)) return@synchronized false
+                obsoleteReplacements = pending.toList()
                 replacements.remove(id)
                 superseded = reservations[id]
                 reservation.live = true
@@ -581,6 +603,10 @@ class LanTransport(
         superseded?.let { old ->
             runCatching { old.secureSocket?.close() }
             runCatching { old.socket.close() }
+        }
+        obsoleteReplacements.forEach { obsolete ->
+            runCatching { obsolete.secureSocket?.close() }
+            runCatching { obsolete.socket.close() }
         }
         return accepted
     }
@@ -684,5 +710,9 @@ class LanTransport(
         }
         announcementChannel.close()
         sockets.close()
+    }
+
+    private companion object {
+        const val MAX_PENDING_REPLACEMENTS_PER_PEER = 4
     }
 }

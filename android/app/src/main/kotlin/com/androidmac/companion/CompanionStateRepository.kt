@@ -144,6 +144,7 @@ class CompanionStateRepository(
         if (identity.deviceId == _state.value.localDeviceId) return
         _state.update { current ->
             val existing = current.peers.find { it.deviceId == identity.deviceId }
+            if (existing?.connected == true) return@update current
             val port = identity.tcpPort ?: existing?.tcpPort ?: 1716
             val updated = PeerMacDevice(
                 deviceId = identity.deviceId,

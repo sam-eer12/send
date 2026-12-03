@@ -1,6 +1,5 @@
 package com.androidmac.companion.protocol
 
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,6 +23,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+import javax.net.ssl.SSLSocket
 
 class LanTransportTest {
     @get:Rule val temporary = TemporaryFolder()
@@ -357,6 +357,8 @@ class LanTransportTest {
             )
         )
 
+        var takeoverSocket: Socket? = null
+        var takeoverTls: SSLSocket? = null
         try {
             peerA.start()
             peerB.start()
@@ -367,47 +369,138 @@ class LanTransportTest {
             val firstSessionA = eventsA.awaitConnected()
             eventsB.awaitConnected()
 
-            // Verify an impostor with a wrong certificate for idB cannot displace firstSessionA.
+            // Verify impostors with wrong certificates for idB cannot displace firstSessionA or poison backoff.
             val impostorKeyB = identityKey(idB)
             val peerAIdentity = identity(idA, "Peer A", DeviceType.PHONE)
+            val peerBIdentity = identity(idB, "Peer B", DeviceType.LAPTOP)
             val impostorIdentity = identity(idB, "Impostor B", DeviceType.LAPTOP)
-            Socket(loopback, peerA.localTcpPort).use { raw ->
-                raw.soTimeout = 3_000
-                ControlHandshake.writeDialIdentity(raw.getOutputStream(), impostorIdentity, peerAIdentity)
-                val failed = runCatching {
-                    PeerTls(impostorKeyB).handshake(raw, false, idA, keyA.certificate.encoded)
+            repeat(3) {
+                Socket(loopback, peerA.localTcpPort).use { raw ->
+                    raw.soTimeout = 3_000
+                    ControlHandshake.writeDialIdentity(raw.getOutputStream(), impostorIdentity, peerAIdentity)
+                    val failed = runCatching {
+                        PeerTls(impostorKeyB).handshake(raw, false, idA, keyA.certificate.encoded)
+                    }
+                    assertTrue(failed.isFailure)
                 }
-                assertTrue(failed.isFailure)
             }
             assertTrue(eventsA.disconnected.isEmpty())
+            assertTrue(eventsA.mismatches.isEmpty())
 
             // Now simulate a legitimate pinned takeover from Peer B with the pinned keyB while firstSessionA is still live.
             eventsA.resetConnected()
             eventsA.resetDisconnected()
-            val takeoverDone = CompletableDeferred<Unit>()
-            val takeoverSocket = Socket(loopback, peerA.localTcpPort)
-            takeoverSocket.soTimeout = 5_000
-            ControlHandshake.writeDialIdentity(takeoverSocket.getOutputStream(), impostorIdentity, peerAIdentity)
-            val takeoverTls = PeerTls(keyB).handshake(takeoverSocket, false, idA, keyA.certificate.encoded)
-            ControlHandshake.exchangeIdentity(takeoverTls.getInputStream(), takeoverTls.getOutputStream(), impostorIdentity, peerAIdentity)
+            eventsB.resetDisconnected()
+            val socket = Socket(loopback, peerA.localTcpPort).also { takeoverSocket = it }
+            socket.soTimeout = 5_000
+            ControlHandshake.writeDialIdentity(socket.getOutputStream(), peerBIdentity, peerAIdentity)
+            val tls = PeerTls(keyB).handshake(socket, false, idA, keyA.certificate.encoded).also { takeoverTls = it }
+            ControlHandshake.exchangeIdentity(tls.getInputStream(), tls.getOutputStream(), peerBIdentity, peerAIdentity)
 
             val replacementSessionA = eventsA.awaitConnected()
             assertTrue(replacementSessionA !== firstSessionA)
             eventsA.awaitDisconnected()
             assertTrue(eventsA.disconnected.any { it === firstSessionA })
+            eventsB.awaitDisconnected()
 
             // Verify onNetworkLost drops the live session cleanly and onNetworkChanged recovers.
             eventsA.resetDisconnected()
             peerA.onNetworkLost()
             eventsA.awaitDisconnected()
-            takeoverTls.close()
-            takeoverDone.complete(Unit)
+            tls.close()
+            socket.close()
 
             withTimeout(5_000) {
                 eventsA.resetConnected()
                 peerA.announceTo("127.0.0.1", peerB.localDiscoveryPort)
                 eventsA.awaitConnected()
             }
+        } finally {
+            runCatching { takeoverTls?.close() }
+            runCatching { takeoverSocket?.close() }
+            peerA.close()
+            peerB.close()
+            scope.cancel()
+        }
+        }
+    }
+
+    @Test
+    fun onNetworkChangedRecoversConnectionAfterNetworkLost() {
+        runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val loopback = InetAddress.getLoopbackAddress()
+        val udpA = freeUdpPort()
+        val udpB = freeUdpPort()
+        val idA = "a".repeat(32)
+        val idB = "b".repeat(32)
+        val keyA = identityKey(idA)
+        val keyB = identityKey(idB)
+        val trustA = InMemoryPeerTrustStore(
+            listOf(TrustedPeerRecord(idB, keyB.certificate.encoded, "Peer B", DeviceType.LAPTOP))
+        )
+        val trustB = InMemoryPeerTrustStore(
+            listOf(TrustedPeerRecord(idA, keyA.certificate.encoded, "Peer A", DeviceType.PHONE))
+        )
+        val eventsA = RecordingEvents()
+        val eventsB = RecordingEvents()
+
+        val peerA = LanTransport(
+            scope = scope,
+            tls = PeerTls(keyA),
+            trust = trustA,
+            localIdentity = identity(idA, "Peer A", DeviceType.PHONE),
+            events = eventsA,
+            config = LanConfig(
+                discoveryBindHost = loopback,
+                discoveryPort = udpA,
+                announcementTargets = listOf(InetSocketAddress(loopback, udpB)),
+                tcpBindHost = loopback,
+                tcpPorts = 18301..18400,
+                announceIntervalMs = 60_000L,
+                allowedPeerTypes = setOf(DeviceType.LAPTOP)
+            )
+        )
+        val peerB = LanTransport(
+            scope = scope,
+            tls = PeerTls(keyB),
+            trust = trustB,
+            localIdentity = identity(idB, "Peer B", DeviceType.LAPTOP),
+            events = eventsB,
+            config = LanConfig(
+                discoveryBindHost = loopback,
+                discoveryPort = udpB,
+                announcementTargets = listOf(InetSocketAddress(loopback, udpA)),
+                tcpBindHost = loopback,
+                tcpPorts = 18301..18400,
+                announceIntervalMs = 60_000L,
+                allowedPeerTypes = setOf(DeviceType.PHONE)
+            )
+        )
+
+        try {
+            peerA.start()
+            peerB.start()
+            peerA.awaitStarted()
+            peerB.awaitStarted()
+
+            eventsA.awaitConnected()
+            eventsB.awaitConnected()
+
+            eventsA.resetConnected()
+            eventsB.resetConnected()
+            eventsA.resetDisconnected()
+            eventsB.resetDisconnected()
+
+            peerA.onNetworkLost()
+            eventsA.awaitDisconnected()
+            eventsB.awaitDisconnected()
+
+            peerA.onNetworkChanged()
+            eventsA.awaitConnected()
+            eventsB.awaitConnected()
+            assertEquals(0, eventsA.failedCount)
+            assertEquals(0, eventsB.failedCount)
         } finally {
             peerA.close()
             peerB.close()
